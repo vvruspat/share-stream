@@ -12,6 +12,7 @@ public:
     explicit Updater(juce::String runningVersion=SHARE_STREAM_VERSION,bool checkOnStartup=true);
     ~Updater() override;
     State state();
+    State waitForCheck();
     void check(bool download=false);
     void setAutomatic(bool);
     // Called on the message thread, once, after verified download preparation.

@@ -1,11 +1,7 @@
-Share Stream 0.7.0 brings room messages, voice and screen sharing together in **Share Stream Chat** on macOS.
+# Share Stream 0.8.0
 
-- Open a room to read its message history or send a message, including outside a voice call. During a call, the shared screen, participants and conversation are visible together.
-- Adjust each participant’s voice from 0–200% in their row. The signal meter shows the level on your own output. Double-click the slider to restore 100%.
-- Sign in and select a room in Chat. An active VST3 or AU insert automatically sends stereo audio from the DAW to that room under your account while Chat is running. Bypassing the insert, quitting Chat or signing out stops transmission. Selecting another room routes the music there while the current voice call stays open.
-- Use the standalone receiver to listen to music. A previously saved Listen insert now passes the track through and follows Chat as a sender. The microphone and screen still start with a click.
-- Chat, the plug-in and the installer share a new graphite-and-amber design and a vector icon with two waves.
+Download **ShareStream-Setup-macOS.zip**, unzip it and open **Share Stream Setup.app**. Setup installs Share Stream Chat and the DAW plug-in (VST3 and Audio Unit for Logic). Requires macOS 13 or later on Apple Silicon or Intel.
 
-**Install or update.** Save your DAW session and close the DAW and Share Stream apps. Download **ShareStream-Setup-macOS.zip**, unzip it and run **Share Stream Setup** to install VST3, AU, the music receiver and Chat together. You can also start the update from the plug-in or receiver.
-
-This release supports Intel and Apple Silicon. Chat and app-controlled sending require macOS 13 or later. The standalone music receiver supports macOS 12 or later.
+- **To listen**, open Chat, choose a room and click **Listen to mix**. Music has its own volume. Messages, voice and shared screens are in the same app. Listening needs no microphone permission.
+- **To broadcast**, select the room in Chat and insert Share Stream on the track or master bus in your DAW. An active plug-in follows your account and room.
+- **To upgrade**, save your session and quit the DAW and both old Share Stream apps. Setup keeps your accounts and moves the previous signed receiver alongside the installation backup. Open Chat after installing.

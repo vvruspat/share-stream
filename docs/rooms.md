@@ -1,13 +1,13 @@
 # Accounts and saved rooms
 
-The plugin, standalone receiver and Share Stream Chat share one active local
+The plug-in and Share Stream Chat share one active local
 account. Usernames use 3–32 ASCII letters, numbers, dots, underscores or hyphens;
 passwords accept **any 3–128 characters**, including spaces and Unicode. Passwords
 are never saved on clients. Sign in and select the plug-in’s music destination in Chat. Running plug-ins follow the selection even when their editors are closed. Multiple accounts can be stored.
 
-**Open Share Stream Chat** brings the desktop workspace forward. VST3 and AU use the participant identity for the selected room. The standalone receiver can also open its own room in Chat.
+**Open Share Stream Chat** brings the desktop workspace forward. VST3 and AU use the participant identity for the selected room. Choose **Listen to mix** in Chat to hear DAW music from that room.
 Create/join/rename/invite, accounts, participants and audio settings open separate
-app windows. The desktop workflow requires macOS 13+. The standalone receiver also runs on macOS 12.
+app windows. The desktop workflow requires macOS 13+.
 
 The room creator can rename a room; all clients receive the new name on their
 next five-second directory refresh. Codes, membership and existing invitations

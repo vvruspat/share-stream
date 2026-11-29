@@ -8,8 +8,7 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
 PROFILE_PATH = 'scripts/ci/build-platforms.json'
-MACOS_ASSETS = ['ShareStream-Setup-macOS.zip', 'ShareStream-macOS.zip',
-                'ShareStream-Receiver-macOS.zip']
+MACOS_ASSETS = ['ShareStream-Setup-macOS.zip']
 EXTRA_ASSETS = ['ShareStream-Setup-Windows-x64.exe', 'ShareStream-Ubuntu-amd64.deb',
                 'ShareStream-Fedora-x86_64.rpm']
 EXTRA_JOBS = {

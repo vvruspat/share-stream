@@ -26,6 +26,10 @@ Updater::State Updater::state() {
     if(current.automatic && !current.busy && juce::Time::currentTimeMillis()>=nextCheck)check();
     return current;
 }
+Updater::State Updater::waitForCheck() {
+    waitForThreadToExit(-1);
+    return state();
+}
 void Updater::setText(const juce::String& text) {const juce::ScopedLock lock(mutex);current.text=text;}
 void Updater::setAutomatic(bool enabled) {
     const juce::ScopedLock lock(mutex);current.automatic=enabled;
@@ -114,7 +118,7 @@ bool Updater::launch(bool reopenReceiver) {
 #if JUCE_MAC
     juce::ChildProcess process;
     juce::StringArray args {"/usr/bin/open","-n",installer.getFullPathName(),"--args","--update"};
-    if(reopenReceiver)args.add("--reopen-receiver");
+    if(reopenReceiver)args.add("--reopen-chat");
     const bool started=process.start(args);
 #elif JUCE_WINDOWS
     const bool started=installer.startAsProcess(juce::String("/SILENT /NORESTART /NOCLOSEAPPLICATIONS /NORESTARTAPPLICATIONS")+(reopenReceiver?" /REOPENRECEIVER=1":""));

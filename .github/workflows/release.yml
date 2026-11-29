@@ -108,8 +108,6 @@ jobs:
           name: macos
           path: |
             dist/ShareStream-Setup-macOS.zip
-            dist/ShareStream-macOS.zip
-            dist/ShareStream-Receiver-macOS.zip
             dist/SHA256SUMS.txt
             dist/NOTARIZATION.json
           if-no-files-found: error
@@ -199,6 +197,10 @@ jobs:
           path: dist
           run-id: ${{ inputs.source_run_id }}
           github-token: ${{ github.token }}
+      - name: Use the verified tag’s original asset contract and release notes
+        env:
+          RELEASE_TAG: ${{ inputs.recovery_tag }}
+        run: git checkout --detach "refs/tags/$RELEASE_TAG"
       - name: Verify every asset and finish publication
         env:
           GH_TOKEN: ${{ github.token }}

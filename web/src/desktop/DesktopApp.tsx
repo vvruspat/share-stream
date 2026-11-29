@@ -11,6 +11,7 @@ import {
   SpeakerWaveIcon,
 } from "@heroicons/react/24/outline";
 import { initials } from "../call/profile.js";
+import { RoomMusic } from "./RoomMusic.js";
 import { RoomChat } from "./RoomChat.js";
 import { Session } from "../App.js";
 import { Button, Select, MonitorSlider, TooltipProvider } from "../components/ui/index.js";
@@ -71,6 +72,11 @@ function DesktopWorkspace({ model }: { model: DesktopModel }) {
   const [switching, setSwitching] = useState(false);
   const selected = model.rooms.find((r) => r.code === model.musicRoomCode);
   const launch = model.launch;
+  const musicRoom =
+    selected ||
+    (!model.active && !launch?.accountId && launch
+      ? { code: launch.code, name: launch.roomName || "Guest room" }
+      : null);
   const invite = useMemo(
     () =>
       model.launch
@@ -135,6 +141,14 @@ function DesktopWorkspace({ model }: { model: DesktopModel }) {
         <Button variant="ghost" onClick={() => open(user ? "rooms" : "account")}>
           <AdjustmentsHorizontalIcon /> Manage rooms
         </Button>
+        {musicRoom && (
+          <RoomMusic
+            key={model.active + ":" + musicRoom.code}
+            account={model.active}
+            code={musicRoom.code}
+            roomName={musicRoom.name}
+          />
+        )}
         <div className="chat-profile">
           <Button variant="ghost" onClick={() => open("account")}>
             <span className="profile-avatar" aria-hidden="true">
@@ -534,7 +548,7 @@ function DesktopPanel({ model, kind }: { model: DesktopModel; kind: DesktopWindo
             />
             <Select
               id="desktop-output"
-              label="Voice output"
+              label="Audio output"
               value={voice.output}
               options={voice.outputs}
               disabled={!voice.outputSupported}
@@ -550,6 +564,14 @@ function DesktopPanel({ model, kind }: { model: DesktopModel; kind: DesktopWindo
               />
             </div>
           </>
+        )}
+        {kind === "settings" && (
+          <Button
+            disabled={busy}
+            onClick={() => void run(async () => setNotice(await bridge.checkUpdates()))}
+          >
+            Check for updates
+          </Button>
         )}
         {kind === "participants" && (
           <ul className="participant-list">

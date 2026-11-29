@@ -3,7 +3,7 @@ if(APPLE)
   set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
   set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "macOS architectures")
 endif()
-project(ShareStream VERSION 0.7.0 LANGUAGES C CXX)
+project(ShareStream VERSION 0.8.0 LANGUAGES C CXX)
 option(SHARE_STREAM_BUILD_PRODUCTS "Build distributable plugins, receiver and installer" ON)
 if(MSVC)
   set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
@@ -67,19 +67,21 @@ target_sources(ShareStream PRIVATE Source/PluginProcessor.cpp Source/PluginEdito
 target_compile_definitions(ShareStream PUBLIC JUCE_VST3_CAN_REPLACE_VST2=0)
 target_link_libraries(ShareStream PRIVATE share_stream_brand stream_core juce::juce_audio_utils juce::juce_recommended_config_flags)
 
-juce_add_gui_app(ShareStreamReceiver PRODUCT_NAME "Share Stream"
-  COMPANY_NAME "Share Stream" BUNDLE_ID "audio.sharestream.receiver" ICON_BIG "${brand_icon}"
-  MICROPHONE_PERMISSION_ENABLED FALSE HARDENED_RUNTIME_ENABLED TRUE)
-target_sources(ShareStreamReceiver PRIVATE Source/Standalone.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp)
-target_compile_definitions(ShareStreamReceiver PRIVATE JUCE_STANDALONE_APPLICATION=1 JUCE_VST3_CAN_REPLACE_VST2=0)
-target_link_libraries(ShareStreamReceiver PRIVATE share_stream_brand stream_core juce::juce_audio_utils juce::juce_recommended_config_flags)
+if(NOT APPLE)
+  juce_add_gui_app(ShareStreamReceiver PRODUCT_NAME "Share Stream"
+    COMPANY_NAME "Share Stream" BUNDLE_ID "audio.sharestream.receiver" ICON_BIG "${brand_icon}"
+    MICROPHONE_PERMISSION_ENABLED FALSE HARDENED_RUNTIME_ENABLED TRUE)
+  target_sources(ShareStreamReceiver PRIVATE Source/Standalone.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp)
+  target_compile_definitions(ShareStreamReceiver PRIVATE JUCE_STANDALONE_APPLICATION=1 JUCE_VST3_CAN_REPLACE_VST2=0)
+  target_link_libraries(ShareStreamReceiver PRIVATE share_stream_brand stream_core juce::juce_audio_utils juce::juce_recommended_config_flags)
+endif()
 if(APPLE)
   set(native_notices "${CMAKE_CURRENT_BINARY_DIR}/bundle-resources/Licenses")
   file(MAKE_DIRECTORY "${native_notices}")
   configure_file(THIRD_PARTY.md "${native_notices}/THIRD_PARTY.md" COPYONLY)
   configure_file(vendor/Opus-COPYING "${native_notices}/Opus-COPYING" COPYONLY)
   configure_file(vendor/monocypher/LICENCE.md "${native_notices}/Monocypher-LICENCE.md" COPYONLY)
-  foreach(native_target ShareStreamReceiver ShareStream_VST3 ShareStream_AU)
+  foreach(native_target ShareStream_VST3 ShareStream_AU)
     juce_add_bundle_resources_directory(${native_target} "${native_notices}")
   endforeach()
 endif()
@@ -87,7 +89,7 @@ endif()
 endif() # SHARE_STREAM_BUILD_PRODUCTS
 
 enable_testing()
-add_executable(session_helper Source/SessionHelper.cpp)
+add_executable(session_helper Source/SessionHelper.cpp Source/DesktopMusic.cpp)
 target_link_libraries(session_helper PRIVATE stream_core)
 add_executable(account_store_tests Tests/AccountStoreTests.cpp)
 target_link_libraries(account_store_tests PRIVATE stream_core)
@@ -146,6 +148,9 @@ if(APPLE)
   set_target_properties(processor_tests PROPERTIES OSX_ARCHITECTURES "${CMAKE_HOST_SYSTEM_PROCESSOR}")
 endif()
 
+if(APPLE)
+  target_sources(stream_core PRIVATE Source/MacInstallation.cpp)
+endif()
 add_executable(update_tests Tests/UpdateTests.cpp)
 target_link_libraries(update_tests PRIVATE stream_core)
 add_test(NAME updater_contract_and_install COMMAND update_tests)
@@ -159,6 +164,7 @@ set(SHARE_STREAM_INSTALLER_PAYLOAD "" CACHE FILEPATH "Signed, stapled payload ZI
 if(SHARE_STREAM_BUILD_PRODUCTS AND APPLE AND SHARE_STREAM_INSTALLER_PAYLOAD)
   juce_add_gui_app(ShareStreamInstaller PRODUCT_NAME "Share Stream Setup"
     COMPANY_NAME "Share Stream" BUNDLE_ID "audio.sharestream.installer" ICON_BIG "${brand_icon}"
+    PLIST_TO_MERGE "<plist><dict><key>LSMinimumSystemVersion</key><string>13.0</string></dict></plist>"
     MICROPHONE_PERMISSION_ENABLED FALSE HARDENED_RUNTIME_ENABLED TRUE)
   target_sources(ShareStreamInstaller PRIVATE Source/Installer.cpp)
   target_link_libraries(ShareStreamInstaller PRIVATE stream_core juce::juce_gui_extra)

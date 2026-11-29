@@ -7,15 +7,13 @@ source scripts/apple-retry.sh
 : "${SIGNING_IDENTITY:?Developer ID Application identity required}"
 profile="${1:?notarytool profile required}"
 artifact_root="${DIST_ROOT:-dist}"
-payload_dir="$artifact_root/installer-payload"
-mkdir -p "$payload_dir"
-for bundle in 'Share Stream.vst3' 'Share Stream.component' 'Share Stream.app' 'Share Stream Chat.app'; do
-  if [ -e "$payload_dir/$bundle" ]; then rm -rf "$payload_dir/$bundle"; fi
-  ditto "$artifact_root/ShareStream-macOS/$bundle" "$payload_dir/$bundle"
+payload_dir="build/macos-signed-payload"
+for bundle in 'Share Stream.vst3' 'Share Stream.component' 'Share Stream Chat.app'; do
   codesign --verify --deep --strict -R '=anchor apple generic and certificate leaf[subject.OU] = "3WKK5AGY66"' "$payload_dir/$bundle"
   retry_apple xcrun stapler validate "$payload_dir/$bundle"
 done
 ditto -c -k --sequesterRsrc "$payload_dir" build/payload.zip
+build/update_tests "$PWD/build/payload.zip"
 cmake -S . -B build -DSHARE_STREAM_INSTALLER_PAYLOAD="$PWD/build/payload.zip"
 cmake --build build --target ShareStreamInstaller --parallel "${BUILD_JOBS:-3}"
 installer='build/ShareStreamInstaller_artefacts/Release/Share Stream Setup.app'
@@ -39,4 +37,4 @@ path=Path(os.environ.get('DIST_ROOT','dist'))/'NOTARIZATION.json'
 report=json.loads(path.read_text());report['installer']=json.loads(Path('build/notary-installer.json').read_text())
 path.write_text(json.dumps(report,indent=2)+'\n')
 PY
-(cd "$artifact_root" && shasum -a 256 ShareStream-Setup-macOS.zip ShareStream-macOS.zip ShareStream-Receiver-macOS.zip > SHA256SUMS.txt)
+(cd "$artifact_root" && shasum -a 256 ShareStream-Setup-macOS.zip > SHA256SUMS.txt)

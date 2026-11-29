@@ -79,7 +79,7 @@ jobs:
             web/test-results/
           retention-days: 7
   native:
-    name: ${{ github.event_name == 'pull_request' && 'macOS native tests' || 'macOS universal AU + VST3 + receiver' }}
+    name: ${{ github.event_name == 'pull_request' && 'macOS native tests' || 'macOS universal Chat + AU + VST3 + Setup' }}
     if: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/main' }}
     runs-on: macos-15
     timeout-minutes: 45

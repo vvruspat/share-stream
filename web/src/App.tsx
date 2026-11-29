@@ -124,7 +124,9 @@ export function Session({
   }, [audioOpen]);
   const [sharing, setSharing] = useState(false);
   const [input, setInput] = useState("");
-  const [output, setOutput] = useState("");
+  const [output, setOutput] = useState(() =>
+    window.shareStreamDesktop ? localStorage.getItem("sharestream:desktop-output") || "" : "",
+  );
   const [inputs, setInputs] = useState<SelectOption[]>(defaultDevice);
   const [outputs, setOutputs] = useState<SelectOption[]>(defaultDevice);
   const [volumeDb, setVolumeDb] = useState(0);
@@ -274,9 +276,10 @@ export function Session({
           command === "output" &&
           typeof value === "string" &&
           outputs.some((device) => device.value === value)
-        )
+        ) {
           setOutput(value);
-        else if (command === "name" && typeof value === "string") {
+          localStorage.setItem("sharestream:desktop-output", value);
+        } else if (command === "name" && typeof value === "string") {
           setName(value.slice(0, 60));
           saveDisplayName(value.slice(0, 60));
           roster.rename(value.slice(0, 60));

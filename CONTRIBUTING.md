@@ -4,7 +4,7 @@ Use the root repository for all components; invitation fixtures in `Tests/Invita
 
 | Path | Component |
 | --- | --- |
-| `Source/` | JUCE plugin, standalone receiver and streaming protocol |
+| `Source/` | JUCE plug-in, desktop music engine and streaming protocol |
 | `server/` | Python UDP introduction/relay service |
 | `web/src/` | React + TypeScript browser client, Radix UI and Heroicons |
 | `desktop/` | Electron main/preload, shared native session bridge and separate app windows |

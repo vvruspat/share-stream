@@ -1,6 +1,6 @@
 # Releases and deployment
 
-The repository contains the native JUCE plugin/receiver, browser client, signaling server and UDP relay. They share a release version and invitation contract.
+The repository contains the native JUCE plug-in and music engine, desktop Chat, browser client, signaling server and UDP relay. They share a release version and invitation contract.
 
 Pull requests run lint and tests only. Native CMake product targets are disabled,
 browser tests use Vite's development server, and no distributables or Docker
@@ -12,12 +12,11 @@ already merged into main.
 
 `scripts/ci/build-platforms.json` currently selects only `macos` to shorten the
 test/fix cycle. PR and main CI skip Windows, Ubuntu and Fedora native jobs. Web
-and relay checks, backend builds, macOS tests, universal AU/VST3/receiver/Setup,
+and relay checks, backend builds, macOS tests, universal AU/VST3/Chat/Setup,
 Developer ID signing, notarization and Coolify deployment keep their usual gates.
 PRs still run tests only; installers are built after merging into main.
 
-Tagged releases publish the three macOS ZIPs, `SHA256SUMS.txt` and
-`NOTARIZATION.json`. Publication and recovery accept the skipped platforms only
+Tagged releases publish **ShareStream-Setup-macOS.zip**. The macos Actions artifact retains the notarization report and checksums. Publication and recovery accept the skipped platforms only
 when this profile selects macOS. Recovery reads the immutable tag's profile;
 older tags without a profile retain all six required downloads and platform gates.
 Existing Windows/Linux release assets remain available on their original tags.
@@ -44,7 +43,7 @@ credentials need to change.
 
 The **Release** workflow validates the tag against all versions and `origin/main`, tests web/browser/relay behavior, builds the backend and the selected native platforms, and smoke-tests selected Windows/Linux installers. macOS bundles and Setup are signed and notarized using the owner's existing Developer ID Application identity. Windows Setup is currently unsigned. Linux packages retain apt/rpm ownership and resolve native runtime dependencies.
 
-The macOS job first notarizes/staples the four bundles (VST3, AU, receiver and Chat), then seals them in Setup's signed resources and notarizes/staples Setup separately. After all selected platforms succeed, the backend deploys through Coolify. Publication uploads a draft with all selected downloads, `SHA256SUMS.txt` and `NOTARIZATION.json`, verifies GitHub's asset digests and marks the complete release public/latest. [Native update trust and installation behavior](updates.md).
+The macOS job first notarizes/staples the three bundles (Chat, VST3 and AU), then seals them in Setup's signed resources and notarizes/staples Setup separately. After all selected platforms succeed, the backend deploys through Coolify. Publication uploads a draft with the selected installers, verifies GitHub's asset digests and marks the complete release public/latest. [Native update trust and installation behavior](updates.md).
 
 ### Applications first, backend later
 
