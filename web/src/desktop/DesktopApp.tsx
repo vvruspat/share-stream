@@ -1,15 +1,16 @@
-import brandIcon from "../icon.svg";
+import brandIcon from "../icon.png";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   BellIcon,
   Cog6ToothIcon,
-  UserCircleIcon,
+  AdjustmentsHorizontalIcon,
   UserGroupIcon,
   UserPlusIcon,
   HashtagIcon,
   PlusIcon,
   SpeakerWaveIcon,
 } from "@heroicons/react/24/outline";
+import { initials } from "../call/profile.js";
 import { RoomChat } from "./RoomChat.js";
 import { Session } from "../App.js";
 import { Button, Select, MonitorSlider, TooltipProvider } from "../components/ui/index.js";
@@ -132,12 +133,14 @@ function DesktopWorkspace({ model }: { model: DesktopModel }) {
           ))}
         </nav>
         <Button variant="ghost" onClick={() => open(user ? "rooms" : "account")}>
-          Manage rooms
+          <AdjustmentsHorizontalIcon /> Manage rooms
         </Button>
         <div className="chat-profile">
           <Button variant="ghost" onClick={() => open("account")}>
-            <UserCircleIcon />
-            {user?.username || "Sign in"}
+            <span className="profile-avatar" aria-hidden="true">
+              {initials(user?.username || "Guest")}
+            </span>
+            <span className="profile-name">{user?.username || "Sign in"}</span>
           </Button>
           <Button variant="ghost" aria-label="Invitations" onClick={() => open("notifications")}>
             <BellIcon />
@@ -154,7 +157,12 @@ function DesktopWorkspace({ model }: { model: DesktopModel }) {
         <div className={`chat-columns${selected && launch ? " with-call" : ""}`}>
           {selected ? (
             <div className="chat-thread">
-              <RoomChat key={selected.id} account={model.active} room={selected} />
+              <RoomChat
+                key={selected.id}
+                account={model.active}
+                room={selected}
+                activeCall={selected.code === launch?.code}
+              />
               {selected.code !== launch?.code && (
                 <Button
                   className="join-voice"
@@ -181,10 +189,6 @@ function DesktopWorkspace({ model }: { model: DesktopModel }) {
           )}
           {launch && (
             <div className="desktop-main call-column">
-              <div className="call-heading">
-                <SpeakerWaveIcon />
-                Voice &amp; screen
-              </div>
               <Session
                 key={launch.code + launch.participant}
                 invite={invite}
@@ -192,6 +196,7 @@ function DesktopWorkspace({ model }: { model: DesktopModel }) {
                 name={launch.name}
                 roomName={launch.roomName}
                 desktopAccount={model.active}
+                primaryRoom={!selected || selected.code === launch.code}
                 actions={
                   <div className="room-header-actions">
                     <Button variant="ghost" aria-label="Invite" onClick={() => open("invite")}>

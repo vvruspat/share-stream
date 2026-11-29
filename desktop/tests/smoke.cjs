@@ -177,7 +177,9 @@ test(
 );
 
 async function synthetic(main) {
-  await main.addInitScript(() => {
+  const preview = process.env.SHARE_STREAM_TEST_SCREEN;
+  const screenPng = preview ? await readFile(preview, "base64") : null;
+  await main.addInitScript((screenPng) => {
     window.testPCs = [];
     window.testIceErrors = [];
     window.mediaRequests = { audio: 0, display: 0 };
@@ -204,11 +206,22 @@ async function synthetic(main) {
     navigator.mediaDevices.getDisplayMedia = async () => {
       window.mediaRequests.display++;
       const canvas = document.createElement("canvas");
-      canvas.width = 640;
-      canvas.height = 360;
+      const picture =
+        screenPng &&
+        (await createImageBitmap(
+          new Blob([Uint8Array.from(atob(screenPng), (character) => character.charCodeAt(0))], {
+            type: "image/png",
+          }),
+        ));
+      canvas.width = picture ? picture.width : 640;
+      canvas.height = picture ? picture.height : 360;
       const context = canvas.getContext("2d");
       let frame = 0;
       const draw = () => {
+        if (picture) {
+          context.drawImage(picture, 0, 0);
+          return;
+        }
         context.fillStyle = "#1a5030";
         context.fillRect(0, 0, 640, 360);
         context.fillStyle = "white";
@@ -221,7 +234,7 @@ async function synthetic(main) {
       stream.getVideoTracks()[0].addEventListener("ended", () => clearInterval(timer));
       return stream;
     };
-  });
+  }, screenPng);
   await main.reload();
 }
 
@@ -393,10 +406,16 @@ test(
       await expect.poll(rms).toBeGreaterThan(0.01);
       const secondOutput = 'audio[id^="voice-"]:not([id$="-source"])';
       await expect.poll(() => rms(secondOutput)).toBeGreaterThan(0.01);
+      const alice = b.main.locator(".participant").filter({ has: level });
+      const charlie = b.main.locator(".participant").filter({ has: otherLevel });
+      const signal = '.voice-meter [data-lit="true"]';
+      await expect.poll(() => alice.locator(signal).count()).toBeGreaterThan(0);
       await level.fill("0");
       await expect(otherLevel).toHaveValue("100");
       await expect.poll(() => rms(secondOutput)).toBeGreaterThan(0.01);
       await expect.poll(rms).toBeLessThan(0.00001);
+      await expect.poll(() => alice.locator(signal).count()).toBe(0);
+      await expect.poll(() => charlie.locator(signal).count()).toBeGreaterThan(0);
       await level.fill("75");
       await expect.poll(rms).toBeGreaterThan(0.01);
       await b.main
@@ -404,7 +423,22 @@ test(
         .fill("Got it. Let's listen from the chorus.");
       await b.main.getByRole("button", { name: "Send message" }).click();
       await a.main.getByText("Got it. Let's listen from the chorus.", { exact: true }).waitFor();
+      await expect(b.main.locator(".stage-caption")).toHaveText("pair_alice's screen");
+      const stage = await b.main.locator(".stage").boundingBox();
+      const thread = await b.main.getByRole("region", { name: "Room chat" }).boundingBox();
+      const roster = await b.main.locator("#participants").boundingBox();
+      assert.ok(thread.x >= stage.x + stage.width && roster.y >= stage.y + stage.height);
       await b.main.screenshot({ path: join(root, "build/room-conversation-preview.png") });
+      const beforeResize = await b.main.evaluate(() => ({
+        width: innerWidth,
+        height: innerHeight,
+      }));
+      await b.main.setViewportSize({ width: 740, height: 660 });
+      const narrowStage = await b.main.locator(".stage").boundingBox();
+      const narrowChat = await b.main.locator(".conversation").boundingBox();
+      assert.ok(narrowChat.y >= narrowStage.y + narrowStage.height);
+      assert.ok(await b.main.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await b.main.setViewportSize(beforeResize);
       await request(a.main, `/api/rooms/${room.id}`, "PATCH", { name: "Album session" });
       await b.main.getByRole("heading", { name: "Album session", exact: true, level: 1 }).waitFor();
       await b.main.locator("#leave").click();

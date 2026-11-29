@@ -1,8 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ChatBubbleLeftRightIcon, PaperAirplaneIcon } from "@heroicons/react/24/outline";
+import {
+  ChatBubbleLeftIcon,
+  EllipsisHorizontalIcon,
+  LockClosedIcon,
+  PaperAirplaneIcon,
+} from "@heroicons/react/24/outline";
 import type { RoomMessage, SavedRoom } from "../../shared/directory.js";
 import { randomId } from "../call/crypto.js";
-import { Button } from "../components/ui/index.js";
+import { initials } from "../call/profile.js";
+import { Button, Menu, MenuItem } from "../components/ui/index.js";
 
 const bridge = window.shareStreamDesktop!;
 const readable = (error: unknown) =>
@@ -10,7 +16,15 @@ const readable = (error: unknown) =>
     ? error.message.replace(/^Error invoking remote method '[^']+': Error: /, "")
     : "Chat unavailable.";
 
-export function RoomChat({ account, room }: { account: string; room: SavedRoom }) {
+export function RoomChat({
+  account,
+  room,
+  activeCall,
+}: {
+  account: string;
+  room: SavedRoom;
+  activeCall: boolean;
+}) {
   const [messages, setMessages] = useState<RoomMessage[]>([]);
   const [older, setOlder] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -111,14 +125,28 @@ export function RoomChat({ account, room }: { account: string; room: SavedRoom }
   return (
     <section className="conversation" aria-label="Room chat">
       <header className="conversation-heading">
-        <span aria-hidden="true">#</span>
+        <ChatBubbleLeftIcon />
         <div>
-          <h1>{room.name}</h1>
-          <small>
-            {room.members.length} {room.members.length === 1 ? "member" : "members"} · Plug-in music
-            room
-          </small>
+          {activeCall ? (
+            <h2>Room chat</h2>
+          ) : (
+            <>
+              <h1>{room.name}</h1>
+              <small>Room chat</small>
+            </>
+          )}
         </div>
+        <Menu
+          label="Chat options"
+          trigger={
+            <Button variant="ghost" aria-label="Chat options">
+              <EllipsisHorizontalIcon />
+            </Button>
+          }
+        >
+          <MenuItem onSelect={() => void bridge.openWindow("rooms")}>Manage rooms</MenuItem>
+          <MenuItem onSelect={() => void bridge.openWindow("notifications")}>Invitations</MenuItem>
+        </Menu>
       </header>
       {readError && (
         <p role="alert" className="chat-error">
@@ -141,7 +169,7 @@ export function RoomChat({ account, room }: { account: string; room: SavedRoom }
         {!loaded && !readError && <p className="small">Loading messages…</p>}
         {loaded && !messages.length && (
           <div className="chat-empty">
-            <ChatBubbleLeftRightIcon />
+            <ChatBubbleLeftIcon />
             <h2>Start the conversation</h2>
             <p>Messages are shared with members of this room.</p>
           </div>
@@ -150,7 +178,7 @@ export function RoomChat({ account, room }: { account: string; room: SavedRoom }
           {messages.map((message) => (
             <li key={message.id} data-message={message.id}>
               <span className="chat-avatar" aria-hidden="true">
-                {Array.from(message.author.name)[0]?.toUpperCase()}
+                {initials(message.author.name)}
               </span>
               <div>
                 <strong>{message.author.name}</strong>{" "}
@@ -183,7 +211,7 @@ export function RoomChat({ account, room }: { account: string; room: SavedRoom }
         <textarea
           aria-label="Message"
           placeholder={`Message #${room.name}`}
-          rows={2}
+          rows={1}
           maxLength={2000}
           readOnly={sending}
           value={draft}
@@ -199,6 +227,11 @@ export function RoomChat({ account, room }: { account: string; room: SavedRoom }
           <PaperAirplaneIcon />
         </Button>
       </form>
+      <footer className="chat-privacy">
+        <span>
+          <LockClosedIcon /> Private room · No recording
+        </span>
+      </footer>
     </section>
   );
 }

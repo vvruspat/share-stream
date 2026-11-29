@@ -129,7 +129,7 @@ function show(kind: "main" | DesktopWindow): BrowserWindow {
     height: kind === "main" ? 820 : 650,
     minWidth: kind === "main" ? 640 : 420,
     minHeight: 420,
-    backgroundColor: "#101615",
+    backgroundColor: "#171d25",
     show: !process.env.SHARE_STREAM_DESKTOP_TEST,
     parent: kind === "main" ? undefined : windows.get("main"),
     webPreferences: {

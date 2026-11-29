@@ -1,8 +1,32 @@
 #include "PluginEditor.h"
 #include "Invitation.h"
 #include "BinaryData.h"
+#include <cmath>
 
-static const juce::Colour background(0xff101615), panel(0xff1a2421), green(0xffb2f5ca), text(0xffedf5f0), muted(0xff91a49a), border(0xff304139);
+static const juce::Colour background(0xff191f28), panel(0xff151a21), accent(0xfff5b550),
+                          text(0xfff1f3f6), muted(0xffadb5c1), border(0xff39424d);
+
+static juce::String initials(const juce::String& name) {
+    const auto words = juce::StringArray::fromTokens(name, " _.-", {});
+    if (words.size() < 2) return name.substring(0, 2).toUpperCase();
+    return (words[0].substring(0, 1) + words[words.size()-1].substring(0, 1)).toUpperCase();
+}
+
+static void drawInputMeter(juce::Graphics& g, juce::Rectangle<float> bar, float peak) {
+    constexpr int segments = 48;
+    const auto fraction = (juce::Decibels::gainToDecibels(peak, -60.0f) + 60.0f) / 60.0f;
+    const auto active = juce::jlimit(0, segments, static_cast<int>(std::ceil(fraction * segments)));
+    const auto step = bar.getWidth() / segments;
+    for (int i = 0; i < segments; ++i) {
+        auto colour = border;
+        if (i < active) {
+            colour = i < 34 ? juce::Colour(0xff78d55c) : i < 42 ? juce::Colour(0xffe5cf51) :
+                     i < 47 ? accent : juce::Colour(0xfffa695a);
+        }
+        g.setColour(colour);
+        g.fillRoundedRectangle(bar.getX() + i * step, bar.getY(), step - 2, bar.getHeight(), 1);
+    }
+}
 static void labelStyle(juce::Label& l,float size=14) {l.setColour(juce::Label::textColourId,muted);l.setFont(juce::Font(juce::FontOptions(size)));l.setBorderSize(juce::BorderSize<int>(0));}
 class ConnectionSettingsWindow final : public juce::DocumentWindow {
 public:
@@ -12,32 +36,37 @@ public:
 };
 void MonitorLookAndFeel::drawButtonBackground(juce::Graphics& g,juce::Button& b,const juce::Colour& colour,bool over,bool down) {
     if(b.getComponentID()=="disclosure" || b.getComponentID()=="footer" || b.getComponentID()=="account-menu" || b.getComponentID()=="room-picker" || b.getComponentID()=="roster")return;
-    juce::LookAndFeel_V4::drawButtonBackground(g,b,colour,over,down);
+    const auto bounds = b.getLocalBounds().toFloat().reduced(0.5f);
+    const auto fill = down ? colour.darker(0.13f) : over ? colour.brighter(0.08f) : colour;
+    g.setColour(fill.withMultipliedAlpha(b.isEnabled() ? 1.0f : 0.5f));
+    g.fillRoundedRectangle(bounds, 7);
+    g.setColour(b.hasKeyboardFocus(true) ? text : colour == accent ? accent : border);
+    g.drawRoundedRectangle(bounds, 7, 1);
 }
 void MonitorLookAndFeel::drawButtonText(juce::Graphics& g,juce::TextButton& b,bool over,bool down) {
     const auto id=b.getComponentID();
     if(id=="account-menu" || id=="room-picker" || id=="roster") {
-        g.setColour(b.isEnabled()?(over?green:text):muted);
+        g.setColour(b.isEnabled()?(over?accent:text):muted);
         if(id=="account-menu") {
             g.setColour(border);g.fillEllipse(0,2,30,30);g.setColour(text);g.setFont(juce::Font(juce::FontOptions(14)));
-            g.drawText(b.getButtonText().substring(0,1).toUpperCase(),0,2,30,30,juce::Justification::centred);
+            g.drawText(initials(b.getButtonText()),0,2,30,30,juce::Justification::centred);
             g.drawText(b.getButtonText(),40,0,b.getWidth()-58,b.getHeight(),juce::Justification::left,true);
         } else if(id=="room-picker") {
             g.setFont(juce::Font(juce::FontOptions(22).withStyle("Bold")));
             g.drawText(b.getButtonText(),0,0,b.getWidth()-26,b.getHeight(),juce::Justification::left,true);
         }
         if(id!="roster") {juce::Path arrow;const float x=b.getWidth()-14.0f,y=b.getHeight()*0.5f;arrow.startNewSubPath(x-4,y-2);arrow.lineTo(x,y+2);arrow.lineTo(x+4,y-2);g.strokePath(arrow,juce::PathStrokeType(1.4f));}
-        if(b.hasKeyboardFocus(true)){g.setColour(green);g.drawRoundedRectangle(b.getLocalBounds().toFloat().reduced(1),4,1);}
+        if(b.hasKeyboardFocus(true)){g.setColour(accent);g.drawRoundedRectangle(b.getLocalBounds().toFloat().reduced(1),4,1);}
         return;
     }
     if(b.getComponentID()!="disclosure" && b.getComponentID()!="footer") {juce::LookAndFeel_V4::drawButtonText(g,b,over,down);return;}
-    g.setColour(over?green:muted);g.setFont(juce::Font(juce::FontOptions(14)));
+    g.setColour(over?accent:muted);g.setFont(juce::Font(juce::FontOptions(14)));
     if(b.getComponentID()=="disclosure") {
         juce::Path arrow;
         if(b.getToggleState())arrow.addTriangle(0,16,10,16,5,23);else arrow.addTriangle(1,14,1,25,8,19.5f);
         g.fillPath(arrow);g.drawText(b.getButtonText(),22,0,b.getWidth()-22,b.getHeight(),juce::Justification::left);
     } else g.drawText(b.getButtonText(),0,0,b.getWidth(),b.getHeight(),juce::Justification::right);
-    if(b.hasKeyboardFocus(true)){g.setColour(green);g.drawRoundedRectangle(b.getLocalBounds().toFloat().reduced(1),4,1);}
+    if(b.hasKeyboardFocus(true)){g.setColour(accent);g.drawRoundedRectangle(b.getLocalBounds().toFloat().reduced(1),4,1);}
 }
 void MonitorLookAndFeel::drawLinearSlider(juce::Graphics& g,int x,int y,int width,int height,float position,float,float,juce::Slider::SliderStyle,juce::Slider& slider) {
     const float top=y+height*0.5f-5;
@@ -47,10 +76,10 @@ void MonitorLookAndFeel::drawLinearSlider(juce::Graphics& g,int x,int y,int widt
         // Signal is in dBFS (-60..0); the thumb uses its independent -60..+6 dB gain scale.
         const float db=juce::Decibels::gainToDecibels(peaks[ch],-60.0f);
         const float fraction=juce::jlimit(0.0f,1.0f,(db+60)/60);
-        if(fraction>0) {g.setColour(peaks[ch]>1?juce::Colour(0xffffb19a):green);g.fillRoundedRectangle(static_cast<float>(x),row,width*fraction,5,2);}
+        if(fraction>0) {g.setColour(peaks[ch]>1?juce::Colour(0xffffb19a):accent);g.fillRoundedRectangle(static_cast<float>(x),row,width*fraction,5,2);}
     }
     g.setColour(background);g.fillRoundedRectangle(position-5,top-7,10,26,4);
-    g.setColour(green);g.drawRoundedRectangle(position-5,top-7,10,26,4,1.5f);
+    g.setColour(accent);g.drawRoundedRectangle(position-5,top-7,10,26,4,1.5f);
     g.fillRoundedRectangle(position-2,top-4,4,20,2);
     if(slider.hasKeyboardFocus(true)){g.setColour(text);g.drawRoundedRectangle(position-8,top-10,16,32,5,1);}
 }
@@ -59,7 +88,7 @@ ShareStreamEditor::ShareStreamEditor(ShareStreamProcessor& p) : AudioProcessorEd
     theme.setColour(juce::TextButton::textColourOffId,text);theme.setColour(juce::TextButton::textColourOnId,text);
     theme.setColour(juce::ComboBox::backgroundColourId,panel);theme.setColour(juce::ComboBox::textColourId,text);theme.setColour(juce::ComboBox::outlineColourId,border);
     theme.setColour(juce::PopupMenu::backgroundColourId,panel);theme.setColour(juce::PopupMenu::textColourId,text);
-    brand=juce::Drawable::createFromImageData(ShareStreamBrand::icon_svg,ShareStreamBrand::icon_svgSize);
+    brand=juce::Drawable::createFromImageData(ShareStreamBrand::icon_png,ShareStreamBrand::icon_pngSize);
     setLookAndFeel(&theme);
     addAndMakeVisible(viewport);viewport.setViewedComponent(&content,false);viewport.setScrollBarsShown(true,false);
     content.draw=[this](juce::Graphics& g){paintContent(g);};
@@ -80,7 +109,7 @@ ShareStreamEditor::ShareStreamEditor(ShareStreamProcessor& p) : AudioProcessorEd
     audioSettings.onClick=[this]{if(onAudioSettings)onAudioSettings();};
     for(auto* editor:{&server,&port,&room}) {
         content.addAndMakeVisible(editor);editor->setColour(juce::TextEditor::backgroundColourId,panel);editor->setColour(juce::TextEditor::textColourId,text);
-        editor->setColour(juce::TextEditor::outlineColourId,border);editor->setColour(juce::TextEditor::focusedOutlineColourId,green);
+        editor->setColour(juce::TextEditor::outlineColourId,border);editor->setColour(juce::TextEditor::focusedOutlineColourId,accent);
         editor->setFont(juce::Font(juce::FontOptions(14)));editor->setIndents(10,11);editor->onTextChange=[this]{saveConfiguration();};
     }
     server.setTitle("Relay server");port.setTitle("UDP port");room.setTitle("Private room code");
@@ -107,7 +136,7 @@ ShareStreamEditor::ShareStreamEditor(ShareStreamProcessor& p) : AudioProcessorEd
     newRoom.onClick=[this]{if(!processor.statistics().running)room.setText(sharestream::newRoomCode());};
     settings.onClick=[this]{showSettings();};
     settings.setTitle("Audio and connection settings");settings.setComponentID("footer");update.setComponentID("footer");
-    connect.setColour(juce::TextButton::buttonColourId,green);connect.setColour(juce::TextButton::textColourOffId,background);
+    connect.setColour(juce::TextButton::buttonColourId,accent);connect.setColour(juce::TextButton::textColourOffId,background);
     update.onClick=[this]{
         const auto state=updater->state();juce::PopupMenu menu;
         if(state.available)menu.addItem(1,"Download and install update");menu.addItem(2,"Check now",!state.busy);menu.addItem(3,"Check automatically (daily)",true,state.automatic);
@@ -125,6 +154,9 @@ ShareStreamEditor::ShareStreamEditor(ShareStreamProcessor& p) : AudioProcessorEd
         content.addAndMakeVisible(appRoom);labelStyle(appRoom,22);appRoom.setColour(juce::Label::textColourId,text);
         for(auto* item:std::initializer_list<juce::Component*>{&gain,&monitor,&hint})item->setVisible(false);
         collaboration.setButtonText("Open Share Stream Chat");
+        collaboration.setColour(juce::TextButton::buttonColourId,accent);
+        collaboration.setColour(juce::TextButton::textColourOffId,background);
+        appRoom.setFont(juce::Font(juce::FontOptions(25).withStyle("Bold")));
     }
     setSize(560,processor.followsDesktop()?406:660);updateMode();startTimerHz(20);timerCallback();
 }
@@ -363,7 +395,7 @@ void ShareStreamEditor::timerCallback(){
     send.setEnabled(!running);receive.setEnabled(!running);
     connect.setButtonText(running?(sending?"Stop sending":"Disconnect music"):(sending?"Start sending":"Connect music"));
     connect.setEnabled(running || (!directory.busy && (!processor.followsDesktop() || !config.code.empty())));
-    connect.setColour(juce::TextButton::buttonColourId,running?panel:green);
+    connect.setColour(juce::TextButton::buttonColourId,running?panel:accent);
     connect.setColour(juce::TextButton::textColourOffId,running?text:background);
     updateMode();
     juce::String message;
@@ -396,26 +428,33 @@ void ShareStreamEditor::paint(juce::Graphics& g){
     g.setColour(border);g.drawHorizontalLine(70,0,getWidth());g.drawHorizontalLine(getHeight()-42,24,getWidth()-24);
     const bool connected=lastStats.running && !lastStats.waitingForAudio && (lastStats.relay || lastStats.direct);
     const juce::String state=!lastStats.error.empty()?"Music connection error":!lastStats.running?"Music disconnected":connected?"Music connected":"Connecting music...";
-    g.setColour(connected?green:muted);g.fillEllipse(24,getHeight()-25.0f,5,5);g.setColour(muted);g.setFont(juce::Font(juce::FontOptions(12)));
+    g.setColour(connected?accent:muted);g.fillEllipse(24,getHeight()-25.0f,5,5);g.setColour(muted);g.setFont(juce::Font(juce::FontOptions(12)));
     g.drawText(state,37,getHeight()-36,250,28,juce::Justification::left);
 }
 void ShareStreamEditor::paintContent(juce::Graphics& g){
     g.fillAll(background);
     g.setColour(muted);g.setFont(juce::Font(juce::FontOptions(12)));g.drawText("Room",24,8,280,20,juce::Justification::left);
+    if(processor.followsDesktop()) {
+        g.setColour(accent);g.setFont(juce::Font(juce::FontOptions(25)));
+        g.drawText("#",24,29,22,44,juce::Justification::left);
+        g.setColour(border);g.drawHorizontalLine(76,24,536);
+    }
     const int shown=std::min(4,static_cast<int>(people.size()));int x=24;juce::StringArray names;
-    for(int i=0;i<shown;++i){const auto& p=people[static_cast<size_t>(i)];g.setColour(p.speaking?green:border);g.fillEllipse(static_cast<float>(x),82,28,28);g.setColour(p.speaking?background:text);g.setFont(juce::Font(juce::FontOptions(12)));g.drawText(p.name.substring(0,1).toUpperCase(),x,82,28,28,juce::Justification::centred);x+=24;}
+    for(int i=0;i<shown;++i){const auto& p=people[static_cast<size_t>(i)];g.setColour(p.speaking?accent:border);g.fillEllipse(static_cast<float>(x),82,28,28);g.setColour(p.speaking?background:text);g.setFont(juce::Font(juce::FontOptions(12)));g.drawText(initials(p.name),x,82,28,28,juce::Justification::centred);x+=24;}
     for(const auto& p:people)names.add(p.name);
-    const int labelX=std::max(70,x+14);g.setColour(muted);g.setFont(juce::Font(juce::FontOptions(12)));g.drawText(names.joinIntoString(", "),labelX,83,470-labelX,26,juce::Justification::left,true);
+    const int labelX=std::max(70,x+14);g.setColour(muted);g.setFont(juce::Font(juce::FontOptions(12)));g.drawText(names.isEmpty() ? juce::String("Participants") : names.joinIntoString(", "),labelX,83,470-labelX,26,juce::Justification::left,true);
     g.drawText(juce::String(people.size())+"  >",474,83,62,26,juce::Justification::right);
     if(processor.followsDesktop()) {
-        g.setColour(text);g.setFont(juce::Font(juce::FontOptions(14)));g.drawText("DAW input",24,122,260,22,juce::Justification::left);
+        const juce::Rectangle<float> meterPanel(24,119,512,64);
+        g.setColour(panel);g.fillRoundedRectangle(meterPanel,8);
+        g.setColour(border);g.drawRoundedRectangle(meterPanel,8,1);
+        g.setColour(text);g.setFont(juce::Font(juce::FontOptions(14).withStyle("Bold")));
+        g.drawText("DAW input",36,122,240,24,juce::Justification::left);
         for(int ch=0;ch<2;++ch) {
             const float y=154.0f+ch*10.0f;
-            const float db=juce::Decibels::gainToDecibels(theme.peaks[ch],-60.0f);
-            g.setColour(muted);g.setFont(juce::Font(juce::FontOptions(9)));g.drawText(ch==0?"L":"R",24,static_cast<int>(y)-3,12,11,juce::Justification::left);
-            const auto bar=juce::Rectangle<float>(40,y,496,5);
-            g.setColour(border);g.fillRoundedRectangle(bar,2);
-            g.setColour(green);g.fillRoundedRectangle(bar.withWidth(bar.getWidth()*juce::jlimit(0.0f,1.0f,(db+60.0f)/60.0f)),2);
+            g.setColour(muted);g.setFont(juce::Font(juce::FontOptions(9)));
+            g.drawText(ch==0?"L":"R",36,static_cast<int>(y)-3,12,11,juce::Justification::left);
+            drawInputMeter(g,{50,y,474,6},theme.peaks[ch]);
         }
         return;
     }
@@ -441,8 +480,8 @@ void ShareStreamEditor::resized(){
     const bool follower=processor.followsDesktop();
     if(follower) {
         for(auto* c:std::initializer_list<juce::Component*>{&serverLabel,&server,&portLabel,&port,&roomLabel,&room,&newRoom,&paste})c->setVisible(false);
-        appProfile.setBounds(272,18,264,36);appRoom.setBounds(24,29,512,44);
-        status.setBounds(24,178,512,28);peak.setBounds(310,122,226,22);
+        appProfile.setBounds(272,18,264,36);appRoom.setBounds(51,29,485,44);
+        status.setBounds(24,186,512,28);peak.setBounds(300,122,224,24);
         buffer.setVisible(false);bufferLabel.setVisible(false);
 
     }

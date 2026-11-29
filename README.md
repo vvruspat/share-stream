@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/vvruspat/share-stream/actions/workflows/ci.yml/badge.svg)](https://github.com/vvruspat/share-stream/actions/workflows/ci.yml)
 [![Release](https://github.com/vvruspat/share-stream/actions/workflows/release.yml/badge.svg)](https://github.com/vvruspat/share-stream/actions/workflows/release.yml)
-[![Latest release](https://img.shields.io/github/v/release/vvruspat/share-stream?color=b5f5cf)](https://github.com/vvruspat/share-stream/releases/latest)
+[![Latest release](https://img.shields.io/github/v/release/vvruspat/share-stream?color=f5b550)](https://github.com/vvruspat/share-stream/releases/latest)
 
 [**Download**](https://github.com/vvruspat/share-stream/releases/latest) · [**Voice & screen**](https://stream.whitesquirrel.digital/) · [Development](https://github.com/vvruspat/share-stream/blob/main/CONTRIBUTING.md) · [Releases & deployment](https://github.com/vvruspat/share-stream/blob/main/docs/releases.md)
 
@@ -16,7 +16,7 @@ Version **0.6.0** adds **Share Stream Chat**, a separate macOS app for voice and
 screen sharing. VST3, AU, receiver and Chat share one local login and room.
 In this development version, **Open Share Stream Chat** opens the desktop conversation, voice and shared screens together. Room members can read and send messages outside a call. Sign in and select a room in Chat’s sidebar to route VST3/AU music there under your account. The active DAW insert automatically sends stereo audio to the selected room while Chat is running. The local mix passes through at unity. Bypassing the insert, quitting Chat, or signing out stops transmission. Voice and screen stay in their current call until you choose to switch.
 
-Use **Voice mix** to set each voice to 0–200% on your own output. The standalone music receiver remembers its connection and output settings. Microphone and screen always require a button click.
+In **Participants**, adjust the slider next to each person to set their voice to 0–200% on your output. The standalone music receiver remembers its connection and output settings. Microphone and screen always require a button click.
 
 Settings and room/account actions open separate windows. Room renames synchronize
 across participants. Invitations can be copied as a code or sent to a username;

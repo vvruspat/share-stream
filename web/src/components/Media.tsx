@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowsPointingInIcon, ArrowsPointingOutIcon, PlayIcon } from "@heroicons/react/24/outline";
+import {
+  ArrowsPointingInIcon,
+  ArrowsPointingOutIcon,
+  PlayIcon,
+  ComputerDesktopIcon,
+} from "@heroicons/react/24/outline";
 import { Button, Tooltip, TooltipContainer } from "./ui/index.js";
 import { VoicePlayback } from "../audio/VoicePlayback.js";
 import type { StereoPeaks } from "../audio/monitor.js";
@@ -120,6 +125,7 @@ type VoicePeers = { id: string; voice: MediaStream | null }[];
 export function RoomVoices({
   peers,
   levelsByPeer,
+  onPeerPeaks,
   gainDb,
   output,
   onPeaks,
@@ -127,6 +133,7 @@ export function RoomVoices({
 }: {
   peers: VoicePeers;
   levelsByPeer?: Record<string, number>;
+  onPeerPeaks?: (id: string, peaks: StereoPeaks) => void;
   gainDb: number;
   output: string;
   onPeaks: (peaks: StereoPeaks) => void;
@@ -135,7 +142,9 @@ export function RoomVoices({
   const levels = useRef(new Map<string, StereoPeaks>());
   const report = useCallback(
     (id: string, peaks: StereoPeaks) => {
-      levels.current.set(id, peaks);
+      onPeerPeaks?.(id, peaks);
+      if (peaks[0] || peaks[1]) levels.current.set(id, peaks);
+      else levels.current.delete(id);
       const total: [number, number] = [0, 0];
       for (const value of levels.current.values()) {
         total[0] += value[0];
@@ -143,7 +152,7 @@ export function RoomVoices({
       }
       onPeaks(total);
     },
-    [onPeaks],
+    [onPeaks, onPeerPeaks],
   );
   const voices = peers.filter((p) => p.voice);
   return (
@@ -247,6 +256,7 @@ export function ScreenStage({
   children,
   placeholder,
   afterControls,
+  caption,
 }: {
   stream: MediaStream | null;
   local: MediaStream | null;
@@ -256,6 +266,7 @@ export function ScreenStage({
   children: React.ReactNode;
   placeholder: React.ReactNode;
   afterControls?: React.ReactNode;
+  caption?: string;
 }) {
   const [container, setContainer] = useState<HTMLElement | null>(null);
   const [full, setFull] = useState(false);
@@ -279,6 +290,12 @@ export function ScreenStage({
   return (
     <section ref={setContainer} className="panel stage" aria-label="Screen sharing">
       <TooltipContainer.Provider value={container}>
+        {caption && (
+          <div className="stage-caption">
+            <ComputerDesktopIcon />
+            <span>{caption}</span>
+          </div>
+        )}
         <div className={`screen-area ${stream && sharing ? "has-remote" : ""}`}>
           <div id="error" className="error-banner" role="alert" hidden={!error}>
             {error}

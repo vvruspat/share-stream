@@ -17,7 +17,17 @@ Audio payload formats and encryption stay compatible; targeted relay adds a
 routing envelope which the server strips before delivery. Congestion priorities
 and receiver jitter-buffer behavior remain independent of room membership.
 
+## Desktop workspace
+
+Choose a room on the left. The centre shows the current call and the selected
+shared screen. Room messages stay open on the right. At narrow window sizes
+the conversation moves below the call. Each remote voice has a post-gain
+signal meter and a 0–200% volume control in its participant row. Double-click
+the slider to restore 100%.
+
 ## Native controls
+
+![Share Stream plug-in following the desktop room](images/plugin-sender.png)
 
 The plug-in displays the current desktop account and room. Use **Open Share Stream
 Chat** to sign in or choose a room. VST3 and AU send automatically while the

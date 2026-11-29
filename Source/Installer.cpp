@@ -22,15 +22,15 @@ public:
         setSize(580,360);
         title.setText("Share Stream",juce::dontSendNotification);title.setFont(juce::Font(juce::FontOptions(34).withStyle("Bold")));
         details.setText("Install " SHARE_STREAM_VERSION "\n\nReceiver / Chat / VST3 / Audio Unit\nChat requires macOS 13 or later.\nFor this user. No administrator password needed.\n\nSave your session. Restart the DAW and apps after installation.",juce::dontSendNotification);
-        details.setColour(juce::Label::textColourId,juce::Colour(0xff91a49a));
-        button.setButtonText("Install Share Stream");button.setColour(juce::TextButton::buttonColourId,juce::Colour(0xffb2f5ca));
-        button.setColour(juce::TextButton::textColourOffId,juce::Colour(0xff101615));
+        details.setColour(juce::Label::textColourId,juce::Colour(0xffadb5c1));
+        button.setButtonText("Install Share Stream");button.setColour(juce::TextButton::buttonColourId,juce::Colour(0xfff5b550));
+        button.setColour(juce::TextButton::textColourOffId,juce::Colour(0xff171d25));
         button.onClick=[this]{if(done) {app().startAsProcess();juce::JUCEApplication::quit();}else begin();};
         for(auto* c:std::initializer_list<juce::Component*>{&title,&details,&button})addAndMakeVisible(c);
         if(update)juce::Timer::callAfterDelay(300,[safe=juce::Component::SafePointer<Setup>(this)]{if(safe)safe->begin();});
     }
     ~Setup() override {signalThreadShouldExit();waitForThreadToExit(-1);stopTimer();}
-    void paint(juce::Graphics& g) override {g.fillAll(juce::Colour(0xff101615));}
+    void paint(juce::Graphics& g) override {g.fillAll(juce::Colour(0xff171d25));}
     void resized() override {title.setBounds(32,24,516,50);details.setBounds(32,85,516,190);button.setBounds(32,292,516,42);}
 private:
     juce::File home=juce::File::getSpecialLocation(juce::File::userHomeDirectory);
@@ -83,7 +83,7 @@ public:
 private:
     class Window final:public juce::DocumentWindow {
     public:
-        Window():DocumentWindow("Share Stream Setup",juce::Colour(0xff101615),DocumentWindow::closeButton){setUsingNativeTitleBar(true);}
+        Window():DocumentWindow("Share Stream Setup",juce::Colour(0xff171d25),DocumentWindow::closeButton){setUsingNativeTitleBar(true);}
         void closeButtonPressed() override {juce::JUCEApplication::quit();}
     };
     std::unique_ptr<Window> window;
