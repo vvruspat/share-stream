@@ -15,7 +15,7 @@ public:
     static juce::var put(const juce::var& user, const juce::String& token);
     static juce::var remove(const juce::String& id,const juce::String& expectedToken={});
     static juce::var select(const juce::String& id);
-    static juce::var openRoom(const juce::var& room, bool launch=false, bool musicOnly=false);
+    static juce::var openRoom(const juce::var& room, bool launch=false, bool desktopSelection=false);
     static juce::var summary(const juce::var&);
 };
 }

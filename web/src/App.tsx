@@ -1,3 +1,4 @@
+import { participantMusicLabel } from "../shared/presence.js";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import {
   ArrowUpTrayIcon,
@@ -55,7 +56,6 @@ export function Session({
   roomName,
   actions,
   desktopAccount,
-  primaryRoom = true,
 }: {
   invite: Invitation | null;
   token: string;
@@ -63,9 +63,8 @@ export function Session({
   roomName?: string;
   actions?: ReactNode;
   desktopAccount?: string;
-  primaryRoom?: boolean;
 }) {
-  const { call, state, remotes, localScreen, error, run } = useCall(token);
+  const { call, state, remotes, localScreen, error, run } = useCall(token, invite?.code);
   const desktop = desktopAccount !== undefined;
   const volumeKey = `sharestream:voice-levels:${desktopAccount || "guest"}`;
   const [levels, setLevels] = useState<Record<string, number>>(() => {
@@ -257,7 +256,7 @@ export function Session({
   useEffect(
     () =>
       window.shareStreamDesktop?.onCommand((command, value) => {
-        if (command === "join" && invite && !call.active) {
+        if (command === "join" && invite && value === invite.code && !call.active) {
           void run(() => call.join(invite.code));
           return;
         }
@@ -317,7 +316,6 @@ export function Session({
     }
   }
   const owner = viewed && people.find((p) => p.id === call.participantIds.get(viewed.id))?.name;
-  const RoomHeading = desktop && !primaryRoom ? "h2" : "h1";
   const participants = (
     <section id="participants" aria-label="Participants">
       <h2 id="participant-heading">Participants · {people.length}</h2>
@@ -342,15 +340,7 @@ export function Session({
                 <span className="participant-name">
                   {p.name} {self && <span className="small">(you)</span>}
                 </span>
-                <span className="small">
-                  {p.music === "sending"
-                    ? "Sending music"
-                    : p.music === "listening"
-                      ? "Listening to music"
-                      : p.music === "connecting"
-                        ? "Connecting music…"
-                        : "Voice only · Plugin not connected"}
-                </span>
+                <span className="small">{participantMusicLabel(p)}</span>
               </div>
               {desktop && peer && !self ? (
                 <div className="peer-controls">
@@ -394,14 +384,14 @@ export function Session({
       <main>
         <header className="page-header">
           <div className="room-title">
-            <RoomHeading>
+            <h1>
               {desktop && (
                 <span className="room-hash" aria-hidden="true">
                   #{" "}
                 </span>
               )}
               {roomName || (invite ? "Voice & screen" : "Your rooms")}
-            </RoomHeading>
+            </h1>
             <span
               id="status"
               className={`status-badge ${state.state.startsWith("Connected") ? "is-connected" : ""}`}

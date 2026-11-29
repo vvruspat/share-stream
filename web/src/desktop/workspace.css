@@ -476,8 +476,7 @@
 .chat-compose textarea::placeholder {
   color: #b7bec8;
 }
-.chat-compose .button,
-.join-voice {
+.chat-compose .button {
   background: var(--accent);
   border-color: var(--accent);
   color: #261b0c;
@@ -490,16 +489,12 @@
 .chat-compose .button:disabled {
   opacity: 0.75;
 }
-.chat-compose .button:hover:not(:disabled),
-.join-voice:hover:not(:disabled) {
+.chat-compose .button:hover:not(:disabled) {
   background: var(--accent-hover);
 }
 .chat-thread .chat-privacy {
   justify-content: flex-start;
   padding: 16px 1px 20px;
-}
-.join-voice {
-  margin: 0 0 14px;
 }
 .chat-error {
   padding: 8px 12px;

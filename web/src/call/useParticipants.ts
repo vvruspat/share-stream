@@ -57,19 +57,23 @@ export function useParticipants(
   }, []);
   useEffect(() => {
     if (!crypto.subtle) return;
-    void crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)).then((hash) =>
-      setId(
-        Array.from(new Uint8Array(hash), (x) => x.toString(16).padStart(2, "0"))
-          .join("")
-          .slice(0, 32),
-      ),
-    );
+    let live = true;
+    void crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)).then((hash) => {
+      if (live)
+        setId(
+          Array.from(new Uint8Array(hash), (x) => x.toString(16).padStart(2, "0"))
+            .join("")
+            .slice(0, 32),
+        );
+    });
+    return () => {
+      live = false;
+    };
   }, [token]);
   useEffect(() => {
-    if (!code || !active) {
-      setParticipants([]);
-      return;
-    }
+    setParticipants([]);
+    setUnavailable(false);
+    if (!code || !active) return;
     let disposed = false;
     let timer: ReturnType<typeof setTimeout>;
     const abort = new AbortController();

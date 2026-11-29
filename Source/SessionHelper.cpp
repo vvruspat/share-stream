@@ -39,9 +39,11 @@ int main(int argc,char** argv) {
         else if(operation=="remove")state=AccountStore::remove(request["id"].toString(),request["token"].toString());
         else if(operation=="select")state=AccountStore::select(request["id"].toString());
         else if(operation=="room" || operation=="launch")state=AccountStore::openRoom(request["room"],operation=="launch");
-        else if(operation=="musicRoom")state=AccountStore::openRoom(request["room"],false,true);
-        else if(operation=="clearMusicRoom")state=AccountStore::update([&](juce::DynamicObject& store){
+        else if(operation=="selectRoom")state=AccountStore::openRoom(request["room"],false,true);
+        else if(operation=="clearRoom")state=AccountStore::update([&](juce::DynamicObject& store){
             if(store.getProperty("active")!=request["accountId"])throw juce::String("The active account changed.");
+            if(store.getProperty("room")["accountId"]==request["accountId"])store.removeProperty("room");
+            if(store.getProperty("launch")["accountId"]==request["accountId"])store.removeProperty("launch");
             store.setProperty("musicRoom",juce::var());
         });
         else if(operation=="read")state=AccountStore::read();

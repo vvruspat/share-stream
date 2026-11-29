@@ -149,7 +149,7 @@ juce::var AccountStore::select(const juce::String& id) {
         value.setProperty("active",id);
     });
 }
-juce::var AccountStore::openRoom(const juce::var& room,bool launch,bool musicOnly) {
+juce::var AccountStore::openRoom(const juce::var& room,bool launch,bool desktopSelection) {
     const auto host=room["host"].toString(),participant=room["participant"].toString();
     if(!parseRoom(room["code"].toString().toStdString()) || host.isEmpty() || host.length()>253 || !host.containsOnly("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-")
         || static_cast<int>(room["port"])<1 || static_cast<int>(room["port"])>65535
@@ -157,8 +157,12 @@ juce::var AccountStore::openRoom(const juce::var& room,bool launch,bool musicOnl
     return update([&](juce::DynamicObject& value){
         if(room.hasProperty("accountId") && room["accountId"].toString()!=value.getProperty("active").toString())throw juce::String("The active account changed. Try again.");
         auto selected=room.clone();selected.getDynamicObject()->setProperty("accountId",value.getProperty("active"));
-        if(musicOnly && room["accountId"].toString().isEmpty())throw juce::String("Sign in to select a music room.");
-        value.setProperty(musicOnly?"musicRoom":"room",selected);
+        if(desktopSelection && room["accountId"].toString().isEmpty())throw juce::String("Sign in to select a music room.");
+        value.setProperty("room",selected);
+        if(desktopSelection) {
+            value.setProperty("musicRoom",selected); // Read by installed DAW plug-ins.
+            value.removeProperty("launch");
+        }
         if(launch){auto command=selected.clone();command.getDynamicObject()->setProperty("id",juce::Uuid().toString());value.setProperty("launch",command);}
     });
 }

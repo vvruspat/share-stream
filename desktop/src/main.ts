@@ -190,11 +190,7 @@ function show(kind: "main" | DesktopWindow): BrowserWindow {
 }
 function musicRoute(): MusicRoute | undefined {
   const model = directory.model;
-  const room = model.active
-    ? model.rooms.find((r) => r.code === model.musicRoomCode)
-    : !model.launch?.accountId
-      ? model.launch
-      : null;
+  const room = model.launch;
   if (room) return { account: model.active, code: room.code, host: room.host, port: room.port };
 }
 function stopMusic() {
@@ -258,7 +254,7 @@ else {
       directory.on("launch", (panel?: string) => {
         if (!quitting) {
           const main = show("main");
-          main.webContents.send("sharestream:command", "join", true);
+          main.webContents.send("sharestream:command", "join", directory.model.launch?.code);
           if (panels.has(panel as DesktopWindow)) show(panel as DesktopWindow);
         }
       });
@@ -378,14 +374,13 @@ else {
       ipcMain.on("sharestream:stop-music", (event, id) => {
         if (sender(event) === windows.get("main") && receiver?.id === id) stopMusic();
       });
-      ipcMain.handle("sharestream:music-room", (event, account, code) => {
+      ipcMain.handle("sharestream:room", async (event, account, code) => {
         trusted(event);
         if (typeof code !== "string") throw new Error("Choose a room from your account.");
-        return directory.selectMusicRoom(account, code);
-      });
-      ipcMain.handle("sharestream:room", async (event, code) => {
-        trusted(event);
-        await directory.chooseRoom(code);
+        const sameRoom = directory.model.launch?.code === code;
+        await directory.chooseRoom(account, code);
+        if (sameRoom && directory.model.launch?.code === code)
+          windows.get("main")?.webContents.send("sharestream:command", "join", code);
       });
       ipcMain.handle("sharestream:window", (event, kind) => {
         trusted(event);

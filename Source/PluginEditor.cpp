@@ -349,7 +349,11 @@ void ShareStreamEditor::showRoomMenu(bool inviteOnly) {
 void ShareStreamEditor::showParticipants() {
     juce::String details;const auto self=processor.participantId();
     for(const auto& p:people){
-        const juce::String music=p.music=="sending"?"Sending music":p.music=="listening"?"Listening to music":p.music=="connecting"?"Connecting music":"Music off";
+        const juce::String music=p.music=="sending"?"Sending music":p.music=="listening"?"Listening to music":p.music=="connecting"?"Connecting music":
+            p.music=="waiting-for-listeners"?"Ready / waiting for listeners":
+            p.music=="waiting-for-sender"?"Waiting for a sender":
+            p.music=="waiting-for-audio"?"Waiting for DAW audio":
+            p.music=="connection-error"?"Music connection error":"Music off";
         const juce::String voice=!p.browser?"Voice off":p.speaking?"Speaking":p.mic?"Microphone on":"Microphone off";
         details+=p.name+(p.id==self?" (you)":"")+"\n"+music+" / "+voice+"\n\n";
     }
@@ -417,7 +421,7 @@ void ShareStreamEditor::timerCallback(){
     peak.setText(max>0?"Peak "+juce::String(juce::Decibels::gainToDecibels(max,-100.0f),1)+" dBFS":"Peak -inf dBFS",juce::dontSendNotification);
     gain.setText(monitor.getValue()<=-60?"Mute":juce::String(monitor.getValue(),1)+" dB",juce::dontSendNotification);
     auto roster=processor.participants();auto next=roster.participants;const auto id=processor.participantId();
-    if((!processor.followsDesktop() || !config.code.empty()) && std::none_of(next.begin(),next.end(),[&](const auto& p){return p.id==id;}))next.insert(next.begin(),{id,processor.followsDesktop()?processor.desktopUserName():directory.user["name"].toString().isNotEmpty()?directory.user["name"].toString():juce::String("You"),running?(lastStats.peer?(sending?"sending":"listening"):"connecting"):"",false,false,false});
+    if((!processor.followsDesktop() || !config.code.empty()) && std::none_of(next.begin(),next.end(),[&](const auto& p){return p.id==id;}))next.insert(next.begin(),{id,processor.followsDesktop()?processor.desktopUserName():directory.user["name"].toString().isNotEmpty()?directory.user["name"].toString():juce::String("You"),sharestream::ParticipantPresence::musicStatus(lastStats,sending),false,false,false});
     if(!roster.available && lastStats.peer)next.push_back({{},"Music partner",sending?"listening":"sending",false,false,false});
     people=std::move(next);juce::StringArray names;for(const auto& person:people)names.add(person.name);
     participants.setTooltip(names.joinIntoString(", ")+" / Show participant details");participants.setTitle("Participants / "+juce::String(people.size()));

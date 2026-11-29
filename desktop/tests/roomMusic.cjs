@@ -6,7 +6,7 @@ const { createInterface } = require("node:readline");
 const { randomBytes } = require("node:crypto");
 const { join } = require("node:path");
 
-module.exports = async function testRoomMusic(main, root, build, expect) {
+module.exports = async function testRoomMusic(main, root, build, expect, env) {
   const relay = spawn(
     "python3",
     [
@@ -24,7 +24,7 @@ module.exports = async function testRoomMusic(main, root, build, expect) {
     ],
     { cwd: join(root, "server"), stdio: ["ignore", "pipe", "inherit"] },
   );
-  let sender;
+  let sender, plugin;
   try {
     const port = Number((await once(createInterface({ input: relay.stdout }), "line"))[0]);
     const code = randomBytes(16).toString("hex");
@@ -57,17 +57,58 @@ module.exports = async function testRoomMusic(main, root, build, expect) {
       { code, port },
     );
     await main.getByRole("button", { name: "Listen to mix", exact: true }).click();
-    sender = spawn(
-      join(root, build, "stream_probe"),
-      ["--room", code, "--port", String(port), "--seconds", "4", "--remote-peer", "1"],
-      { stdio: "ignore" },
+    const receiveTone = async (room) => {
+      const before = await main.evaluate(() => window.stereoBlocks);
+      sender = spawn(
+        join(root, build, "stream_probe"),
+        ["--room", room, "--port", String(port), "--seconds", "4", "--remote-peer", "1"],
+        { stdio: "ignore" },
+      );
+      const finished = once(sender, "close");
+      await expect
+        .poll(() => main.evaluate(() => window.stereoBlocks))
+        .toBeGreaterThan(before + 25);
+      assert.equal((await finished)[0], 0);
+    };
+    await receiveTone(code);
+    const next = randomBytes(16).toString("hex");
+    await main.evaluate(
+      ({ next, port }) =>
+        window.shareStreamDesktop.request("/api/rooms", "POST", {
+          code: next,
+          name: "Next monitor room",
+          host: "127.0.0.1",
+          port,
+        }),
+      { next, port },
     );
-    const finished = once(sender, "close");
-    await expect.poll(() => main.evaluate(() => window.stereoBlocks)).toBeGreaterThan(25);
-    assert.equal((await finished)[0], 0);
+    await main.getByRole("heading", { name: "Next monitor room", level: 1 }).waitFor();
+    // The active listener must start reading stereo samples in the new room without another click.
+    await receiveTone(next);
     await main.getByRole("button", { name: "Stop listening", exact: true }).click();
     await main.getByRole("button", { name: "Listen to mix", exact: true }).waitFor();
+    plugin = spawn(
+      join(root, build, "processor_tests_artefacts/Release/processor_tests"),
+      ["--watch-desktop-exit", env.SHARE_STREAM_ACCOUNT_FILE + ".sender-test"],
+      {
+        env: {
+          ...env,
+          SHARE_STREAM_PRESENCE_URL: env.SHARE_STREAM_DIRECTORY_URL + "/api/presence",
+        },
+        stdio: "ignore",
+      },
+    );
+    await main.getByText("Ready · waiting for listeners", { exact: true }).waitFor();
+    await main.getByRole("button", { name: "Listen to mix", exact: true }).click();
+    await main.getByText("Sending music", { exact: true }).waitFor();
+    await main.getByRole("navigation").getByRole("button", { name: "Studio monitor test" }).click();
+    await main.getByRole("heading", { name: "Studio monitor test", level: 1 }).waitFor();
+    // The same loaded DAW plug-in must follow the desktop selection and reach the new listener.
+    await main.getByText("Playing DAW music", { exact: true }).waitFor();
+    await main.getByText("Sending music", { exact: true }).waitFor();
+    await main.getByRole("button", { name: "Stop listening", exact: true }).click();
   } finally {
+    plugin?.kill();
     sender?.kill();
     relay.kill();
   }

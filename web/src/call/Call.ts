@@ -304,6 +304,7 @@ export class Call extends EventTarget {
     this.state = "Connecting to partner…";
     const generation = this.generation;
     for (const channel of mediaChannels) {
+      if (generation !== this.generation || !this.members.has(id)) return;
       const pc = new RTCPeerConnection({ iceServers: this.iceServers, bundlePolicy: "max-compat" });
       // The answerer uses the transceiver created by setRemoteDescription. A
       // pre-created addTransceiver here would be a second, unassociated m-line.
@@ -503,10 +504,7 @@ export class Call extends EventTarget {
           "The browser kept voice processing enabled. Select Standard microphone mode in macOS or try another microphone.",
         );
       track.enabled = wasEnabled;
-      this.micStream = stream;
-      track.onended = () => {
-        if (this.micStream === stream) this.stopMic();
-      };
+      this.attachMicrophone(stream);
       await this.replaceTrack("voice", this.localTrack("voice"));
       await this.configureSender("voice");
       void this.sendMediaState();
@@ -563,12 +561,9 @@ export class Call extends EventTarget {
       stream.getTracks().forEach((t) => t.stop());
       return;
     }
-    this.screenStream = stream;
     const track = stream.getVideoTracks()[0];
     track.contentHint = "detail";
-    track.onended = () => {
-      if (this.screenStream === stream) this.stopScreen();
-    };
+    this.attachScreen(stream);
     try {
       await this.replaceTrack("screen", track);
       await this.configureSender("screen");
@@ -710,6 +705,28 @@ export class Call extends EventTarget {
       this.emit("track", { channel: "voice", stream: null });
       this.emit("track", { channel: "screen", stream: null });
     }
+  }
+  private attachMicrophone(stream: MediaStream) {
+    this.micStream = stream;
+    stream.getAudioTracks()[0].onended = () => {
+      if (this.micStream === stream) this.stopMic();
+    };
+  }
+  private attachScreen(stream: MediaStream) {
+    this.screenStream = stream;
+    stream.getVideoTracks()[0].onended = () => {
+      if (this.screenStream === stream) this.stopScreen();
+    };
+  }
+  moveCaptureTo(next: Call) {
+    const mic = this.micStream,
+      screen = this.screenStream;
+    this.micStream = this.screenStream = null;
+    // Disconnect old peers before attaching already-authorized tracks to their new room.
+    this.leave();
+    next.voiceMode = this.voiceMode;
+    if (mic?.getAudioTracks()[0]?.readyState === "live") next.attachMicrophone(mic);
+    if (screen?.getVideoTracks()[0]?.readyState === "live") next.attachScreen(screen);
   }
   leave() {
     ++this.joinRequest;
