@@ -14,7 +14,7 @@ with tempfile.TemporaryDirectory(prefix='share-stream-probe-') as temporary:
                    sendMonitorDb=-6, listenMonitorDb=-12, accountId=account)
     store.write_text(json.dumps(dict(
         accounts=[dict(user=dict(id=account, username='probe_test', name='Probe test'), token='4'*64)],
-        active=account, room=session, transports={account: dict(plugin=session)})))
+        active=account, room=session, musicRoom=session, transports={account: dict(plugin=session)})))
     before = store.read_bytes()
     env = dict(os.environ, SHARE_STREAM_ACCOUNT_FILE=str(store),
                SHARE_STREAM_PRESENCE_URL='disabled',

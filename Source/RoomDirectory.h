@@ -15,7 +15,7 @@ public:
         bool busy=false;
         int selection=0;
     };
-    RoomDirectory();
+    explicit RoomDirectory(bool enabled=true);
     ~RoomDirectory() override;
     State state() const;
     juce::String participant(const juce::String& code) const;

@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 #include "Invitation.h"
+#include "BinaryData.h"
 
 static const juce::Colour background(0xff101615), panel(0xff1a2421), green(0xffb2f5ca), text(0xffedf5f0), muted(0xff91a49a), border(0xff304139);
 static void labelStyle(juce::Label& l,float size=14) {l.setColour(juce::Label::textColourId,muted);l.setFont(juce::Font(juce::FontOptions(size)));l.setBorderSize(juce::BorderSize<int>(0));}
@@ -58,6 +59,7 @@ ShareStreamEditor::ShareStreamEditor(ShareStreamProcessor& p) : AudioProcessorEd
     theme.setColour(juce::TextButton::textColourOffId,text);theme.setColour(juce::TextButton::textColourOnId,text);
     theme.setColour(juce::ComboBox::backgroundColourId,panel);theme.setColour(juce::ComboBox::textColourId,text);theme.setColour(juce::ComboBox::outlineColourId,border);
     theme.setColour(juce::PopupMenu::backgroundColourId,panel);theme.setColour(juce::PopupMenu::textColourId,text);
+    brand=juce::Drawable::createFromImageData(ShareStreamBrand::icon_svg,ShareStreamBrand::icon_svgSize);
     setLookAndFeel(&theme);
     addAndMakeVisible(viewport);viewport.setViewedComponent(&content,false);viewport.setScrollBarsShown(true,false);
     content.draw=[this](juce::Graphics& g){paintContent(g);};
@@ -117,6 +119,12 @@ ShareStreamEditor::ShareStreamEditor(ShareStreamProcessor& p) : AudioProcessorEd
             else if(choice==2)safe->updater->check();else if(choice==3)safe->updater->setAutomatic(!safe->updater->state().automatic);
         });
     };
+    if(processor.followsDesktop()) {
+        for(auto* button:{&accountMenu,&roomPicker,&roomMenu,&invite})button->setVisible(false);
+        addAndMakeVisible(appProfile);labelStyle(appProfile);appProfile.setJustificationType(juce::Justification::centredRight);
+        content.addAndMakeVisible(appRoom);labelStyle(appRoom,22);appRoom.setColour(juce::Label::textColourId,text);
+        collaboration.setButtonText("Open Share Stream Chat");
+    }
     setSize(560,660);updateMode();startTimerHz(20);timerCallback();
 }
 ShareStreamEditor::~ShareStreamEditor(){stopTimer();settingsWindow.reset();settingsContent.setLookAndFeel(nullptr);viewport.setViewedComponent(nullptr,false);setLookAndFeel(nullptr);}
@@ -124,9 +132,9 @@ void ShareStreamEditor::showSettings() {
     if(!settingsWindow) {
         settingsWindow=std::make_unique<ConnectionSettingsWindow>();settingsContent.setLookAndFeel(&theme);
         settingsContent.draw=[this](juce::Graphics& g){g.fillAll(background);g.setColour(muted);g.setFont(juce::Font(juce::FontOptions(11)));g.drawText("Stereo / encrypted music transport",24,384,512,20,juce::Justification::left);};
-        settingsContent.setSize(560,420);
+        const int height=processor.followsDesktop()?210:420;settingsContent.setSize(560,height);
         for(auto* component:std::initializer_list<juce::Component*>{&serverLabel,&server,&portLabel,&port,&roomLabel,&room,&bufferLabel,&buffer,&qualityLabel,&quality,&stats,&newRoom,&paste,&audioSettings})settingsContent.addAndMakeVisible(component);
-        settingsWindow->setContentNonOwned(&settingsContent,true);settingsWindow->centreAroundComponent(this,560,420);
+        settingsWindow->setContentNonOwned(&settingsContent,true);settingsWindow->centreAroundComponent(this,560,height);
     }
     settingsOpen=true;resized();settingsWindow->setVisible(true);settingsWindow->toFront(true);
 }
@@ -193,6 +201,7 @@ void ShareStreamEditor::selectRoom(const juce::var& saved, bool connectMusic) {
     noticeTicks = notice.isEmpty() ? 0 : 100;
 }
 void ShareStreamEditor::rememberRoom(){
+    if(processor.followsDesktop())return;
     const auto c=processor.configuration();
     if(!processor.directory.state().user.isObject() || processor.directory.participant(c.code).isNotEmpty())return;
     auto* body=new juce::DynamicObject;body->setProperty("code",juce::String(c.code));body->setProperty("host",juce::String(c.host));body->setProperty("port",c.port);
@@ -217,6 +226,7 @@ void ShareStreamEditor::roomDialog(int action){
     }),true);
 }
 void ShareStreamEditor::performRoomAction(RoomAction action) {
+    if(processor.followsDesktop())return;
     switch(action) {
         case RoomAction::copyInvite: copyInvite();break;
         case RoomAction::pasteInvite: pasteInvite();break;
@@ -309,7 +319,7 @@ void ShareStreamEditor::showParticipants() {
     juce::AlertWindow::showAsync(juce::MessageBoxOptions().withIconType(juce::MessageBoxIconType::NoIcon).withTitle("Participants / "+juce::String(people.size())).withMessage(details.trimEnd()).withButton("Close"),[](int){});
 }
 void ShareStreamEditor::openCollaboration() {
-    saveConfiguration();
+    if(!processor.followsDesktop())saveConfiguration();
     if(!processor.openChat()){notice="Install Share Stream Chat with the latest Share Stream Setup, then try again.";noticeTicks=120;}
 }
 void ShareStreamEditor::timerCallback(){
@@ -318,16 +328,22 @@ void ShareStreamEditor::timerCallback(){
     if(!port.hasKeyboardFocus(true) && port.getText().getIntValue()!=config.port)port.setText(juce::String(config.port),false);
     if(!room.hasKeyboardFocus(true) && room.getText()!=juce::String(config.code))room.setText(config.code,false);
     const auto directory=processor.directory.state();
-    if(directory.selection!=directorySelection){directorySelection=directory.selection;if(directory.selected.isObject())selectRoom(directory.selected);}
-    const bool signedIn=directory.user.isObject();
-    const int pending=directory.invitations.isArray()?directory.invitations.getArray()->size():0;
-    notifications.setVisible(pending>0);notifications.setButtonText("Invites ("+juce::String(pending)+")");
-    accountMenu.setButtonText(signedIn?directory.user["username"].toString():"Sign in");accountMenu.setEnabled(!directory.busy);
-    juce::String title="Guest room";
-    if(auto* list=directory.rooms.getArray())for(const auto& saved:*list)if(saved["code"].toString()==room.getText())title=saved["name"].toString();
-    roomPicker.setButtonText(title);roomPicker.setTooltip(title);roomPicker.setEnabled(!directory.busy);roomMenu.setEnabled(!directory.busy);invite.setEnabled(!directory.busy);
-    directoryStatus.setText(directory.error.isNotEmpty()?directory.error:directory.notice,juce::dontSendNotification);
-    directoryStatus.setColour(juce::Label::textColourId,directory.error.isNotEmpty()?juce::Colour(0xffffb19a):muted);
+    if(processor.followsDesktop()) {
+        const auto user=processor.desktopUserName(), selected=processor.desktopRoomName();
+        appProfile.setText(user,juce::dontSendNotification);
+        appRoom.setText(selected.isNotEmpty()?selected:"No room selected",juce::dontSendNotification);
+    } else {
+        if(directory.selection!=directorySelection){directorySelection=directory.selection;if(directory.selected.isObject())selectRoom(directory.selected);}
+        const bool signedIn=directory.user.isObject();
+        const int pending=directory.invitations.isArray()?directory.invitations.getArray()->size():0;
+        notifications.setVisible(pending>0);notifications.setButtonText("Invites ("+juce::String(pending)+")");
+        accountMenu.setButtonText(signedIn?directory.user["username"].toString():"Sign in");accountMenu.setEnabled(!directory.busy);
+        juce::String title="Guest room";
+        if(auto* list=directory.rooms.getArray())for(const auto& saved:*list)if(saved["code"].toString()==room.getText())title=saved["name"].toString();
+        roomPicker.setButtonText(title);roomPicker.setTooltip(title);roomPicker.setEnabled(!directory.busy);roomMenu.setEnabled(!directory.busy);invite.setEnabled(!directory.busy);
+        directoryStatus.setText(directory.error.isNotEmpty()?directory.error:directory.notice,juce::dontSendNotification);
+        directoryStatus.setColour(juce::Label::textColourId,directory.error.isNotEmpty()?juce::Colour(0xffffb19a):muted);
+    }
     collaboration.setEnabled(!directory.busy);
     const auto u=updater->state();update.setButtonText(u.available?"Update available":"Updates");update.setTooltip(u.text);update.setEnabled(!u.busy);
     if(u.ready && updater->launch(processor.standalone())){
@@ -341,12 +357,14 @@ void ShareStreamEditor::timerCallback(){
     newRoom.setEnabled(!running);paste.setEnabled(!running && !directory.busy);buffer.setEnabled(!running);
     send.setEnabled(!running);receive.setEnabled(!running);
     connect.setButtonText(running?(sending?"Stop sending":"Disconnect music"):(sending?"Start sending":"Connect music"));
-    connect.setEnabled(running || !directory.busy);
+    connect.setEnabled(running || (!directory.busy && (!processor.followsDesktop() || !config.code.empty())));
     connect.setColour(juce::TextButton::buttonColourId,running?panel:green);
     connect.setColour(juce::TextButton::textColourOffId,running?text:background);
     updateMode();
     juce::String message;
-    if(!lastStats.error.empty())message=lastStats.error;
+    if(processor.followsDesktop() && config.code.empty())
+        message=processor.desktopUserName().isEmpty()?"Sign in and choose a room in Share Stream Chat.":"Choose a room in Share Stream Chat.";
+    else if(!lastStats.error.empty())message=lastStats.error;
     else if(!running)message=sending?"Music starts when you choose Start sending.":"Connect when you are ready to listen.";
     else if(lastStats.waitingForAudio)message="Waiting for DAW audio. Enable playback or monitoring.";
     else if(!lastStats.relay && !lastStats.direct)message="Connecting music...";
@@ -360,14 +378,14 @@ void ShareStreamEditor::timerCallback(){
     peak.setText(max>0?"Peak "+juce::String(juce::Decibels::gainToDecibels(max,-100.0f),1)+" dBFS":"Peak -inf dBFS",juce::dontSendNotification);
     gain.setText(monitor.getValue()<=-60?"Mute":juce::String(monitor.getValue(),1)+" dB",juce::dontSendNotification);
     auto roster=processor.participants();auto next=roster.participants;const auto id=processor.participantId();
-    if(std::none_of(next.begin(),next.end(),[&](const auto& p){return p.id==id;}))next.insert(next.begin(),{id,directory.user["name"].toString().isNotEmpty()?directory.user["name"].toString():juce::String("You"),running?(lastStats.peer?(sending?"sending":"listening"):"connecting"):"",false,false,false});
+    if((!processor.followsDesktop() || !config.code.empty()) && std::none_of(next.begin(),next.end(),[&](const auto& p){return p.id==id;}))next.insert(next.begin(),{id,processor.followsDesktop()?processor.desktopUserName():directory.user["name"].toString().isNotEmpty()?directory.user["name"].toString():juce::String("You"),running?(lastStats.peer?(sending?"sending":"listening"):"connecting"):"",false,false,false});
     if(!roster.available && lastStats.peer)next.push_back({{},"Music partner",sending?"listening":"sending",false,false,false});
     people=std::move(next);juce::StringArray names;for(const auto& person:people)names.add(person.name);
     participants.setTooltip(names.joinIntoString(", ")+" / Show participant details");participants.setTitle("Participants / "+juce::String(people.size()));
     monitor.repaint();content.repaint();repaint();
 }
 void ShareStreamEditor::paint(juce::Graphics& g){
-    g.fillAll(background);g.setColour(text);g.setFont(juce::Font(juce::FontOptions(22).withStyle("Bold")));g.drawText("Share Stream",24,18,250,36,juce::Justification::left);
+    g.fillAll(background);if(brand)brand->drawWithin(g,{22,17,38,38},juce::RectanglePlacement::centred,1);g.setColour(text);g.setFont(juce::Font(juce::FontOptions(22).withStyle("Bold")));g.drawText("Share Stream",68,18,196,36,juce::Justification::left);
     g.setColour(border);g.drawHorizontalLine(70,0,getWidth());g.drawHorizontalLine(getHeight()-42,24,getWidth()-24);
     const bool connected=lastStats.running && !lastStats.waitingForAudio && (lastStats.relay || lastStats.direct);
     const juce::String state=!lastStats.error.empty()?"Music connection error":!lastStats.running?"Music disconnected":connected?"Music connected":"Connecting music...";
@@ -401,7 +419,12 @@ void ShareStreamEditor::resized(){
     settings.setButtonText("Settings");settings.setBounds(314,getHeight()-38,108,32);
     for(auto* c:std::initializer_list<juce::Component*>{&serverLabel,&server,&portLabel,&port,&roomLabel,&room,&bufferLabel,&buffer,&qualityLabel,&quality,&stats,&newRoom,&paste})c->setVisible(settingsOpen);
     audioSettings.setVisible(settingsOpen && processor.standalone());
-    const int y=settingsY;
+    const bool follower=processor.followsDesktop();
+    if(follower) {
+        for(auto* c:std::initializer_list<juce::Component*>{&serverLabel,&server,&portLabel,&port,&roomLabel,&room,&newRoom,&paste})c->setVisible(false);
+        appProfile.setBounds(272,18,264,36);appRoom.setBounds(24,29,512,44);
+    }
+    const int y=follower?settingsY-156:settingsY;
     serverLabel.setBounds(24,y,360,20);portLabel.setBounds(430,y,106,20);server.setBounds(24,y+26,392,40);port.setBounds(430,y+26,106,40);
     roomLabel.setBounds(24,y+78,280,20);room.setBounds(24,y+104,392,40);newRoom.setBounds(430,y+104,106,40);
     qualityLabel.setBounds(24,y+162,148,24);quality.setBounds(180,y+156,180,36);bufferLabel.setBounds(24,y+206,148,24);buffer.setBounds(180,y+200,180,36);

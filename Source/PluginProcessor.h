@@ -7,7 +7,11 @@
 
 class ShareStreamProcessor final : public juce::AudioProcessor, private juce::Timer {
 public:
-    ShareStreamProcessor();
+    enum class Routing { desktop, receiver };
+    explicit ShareStreamProcessor(Routing routing=Routing::desktop);
+    bool followsDesktop() const { return routingMode==Routing::desktop; }
+    juce::String desktopUserName() const;
+    juce::String desktopRoomName() const;
     ~ShareStreamProcessor() override;
     void prepareToPlay(double, int) override;
     void releaseResources() override;
@@ -47,6 +51,10 @@ public:
 private:
     void timerCallback() override;
     void saveSession(bool selectRoom=false);
+    const Routing routingMode;
+    void syncDesktopRoute(bool restorePreferences=false);
+    mutable std::recursive_mutex lifecycle;
+    juce::String desktopAccount, desktopName, roomName, desktopParticipant;
     bool restoring=false;
     sharestream::StreamEngine engine;
     mutable std::mutex configMutex;

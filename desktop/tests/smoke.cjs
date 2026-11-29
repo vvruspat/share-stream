@@ -139,6 +139,10 @@ test(
       const signing = await accountAgain;
       await signing.getByRole("button", { name: "Sign out", exact: true }).click();
       await main.getByRole("button", { name: "Sign in", exact: true }).first().waitFor();
+      assert.equal(
+        JSON.parse(await readFile(env.SHARE_STREAM_ACCOUNT_FILE, "utf8")).musicRoom,
+        undefined,
+      );
       await probe(["--native-login"], env, { username: "desktop_test", password: "123" });
       await main.getByRole("button", { name: "desktop_test", exact: true }).waitFor();
       assert.deepEqual(errors, []);
@@ -332,6 +336,18 @@ test(
       await b.main.getByText("Bring the vocal up a little.", { exact: true }).waitFor();
       await a.main.getByRole("navigation").getByRole("button", { name: "Notes" }).click();
       await a.main.getByRole("heading", { name: "Notes", level: 1 }).waitFor();
+      const browsed = JSON.parse(await readFile(envA.SHARE_STREAM_ACCOUNT_FILE, "utf8"));
+      assert.equal(browsed.musicRoom.code, "8".repeat(32));
+      assert.equal(browsed.musicRoom.accountId, browsed.active);
+      assert.equal(
+        browsed.musicRoom.participant,
+        created.rooms.find((r) => r.code === browsed.musicRoom.code).participant,
+      );
+      assert.equal(
+        browsed.room.code,
+        room.code,
+        "browsing routes DAW music independently of the voice call",
+      );
       assert.equal(await a.main.getByText("Bring the vocal up a little.").count(), 0);
       await expect(a.main.locator("#status")).toHaveText("Connected");
       await a.main.getByRole("navigation").getByRole("button", { name: "Pair mix" }).click();

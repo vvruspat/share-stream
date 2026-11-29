@@ -9,8 +9,8 @@ juce::var accountSummaries(const juce::var& accounts) {
     return result;
 }
 }
-RoomDirectory::RoomDirectory() : Thread("Share Stream rooms") {
-    if(!AccountStore::enabled())return;
+RoomDirectory::RoomDirectory(bool enabled) : Thread("Share Stream rooms") {
+    if(!enabled || !AccountStore::enabled())return;
     startThread();
 }
 RoomDirectory::~RoomDirectory() { signalThreadShouldExit();notify();stopThread(-1); }

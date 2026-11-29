@@ -1,8 +1,8 @@
+import brandIcon from "../icon.svg";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ChevronDownIcon,
   EllipsisHorizontalIcon,
-  MusicalNoteIcon,
   PlusIcon,
   SpeakerWaveIcon,
   UserPlusIcon,
@@ -422,7 +422,7 @@ export function RoomDirectory({ children }: { children: (selection: Selection) =
     <div className="app-shell">
       <aside className="room-sidebar">
         <div className="brand">
-          <MusicalNoteIcon />
+          <img src={brandIcon} alt="" />
           <span>Share Stream</span>
         </div>
         <div className="room-list-heading">

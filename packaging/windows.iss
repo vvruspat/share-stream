@@ -20,6 +20,7 @@ WizardStyle=modern
 CloseApplications=no
 RestartApplications=no
 UninstallDisplayIcon={app}\Share Stream.exe
+SetupIconFile=..\build\ShareStreamReceiver_artefacts\JuceLibraryCode\icon.ico
 SetupMutex=ShareStreamSetup
 DisableProgramGroupPage=yes
 InfoBeforeFile=windows-before.txt

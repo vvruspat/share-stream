@@ -1,5 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
-  <rect width="32" height="32" rx="8" fill="#19221f" />
-  <!-- Heroicons MusicalNoteIcon, MIT, scaled within the Share Stream tile. -->
-  <path transform="translate(4 4)" stroke="#b2f5ca" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="m9 9 10.5-3m0 6.553v3.75a2.25 2.25 0 0 1-1.632 2.163l-1.32.377a1.803 1.803 0 1 1-.99-3.467l2.31-.66a2.25 2.25 0 0 0 1.632-2.163Zm0 0V2.25L9 5.25v10.303m0 0v3.75a2.25 2.25 0 0 1-1.632 2.163l-1.32.377a1.803 1.803 0 0 1-.99-3.467l2.31-.66A2.25 2.25 0 0 0 9 15.553Z" />
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Share Stream</title>
+  <defs>
+    <linearGradient id="tile" x2="0.85" y2="1">
+      <stop stop-color="#343450"/><stop offset="1" stop-color="#161723"/>
+    </linearGradient>
+    <linearGradient id="wave" x1="0" y1="1" x2="1" y2="0">
+      <stop stop-color="#77d9bc"/><stop offset="1" stop-color="#ccf9df"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="none"/>
+  <g transform="scale(8)">
+  <rect x="5" y="5" width="118" height="118" rx="29" fill="url(#tile)"/>
+  <rect x="5.75" y="5.75" width="116.5" height="116.5" rx="28.5" fill="none" stroke="#54516c" stroke-width="1.5"/>
+  <g fill="none" stroke-width="11" stroke-linecap="round">
+    <path d="M26 64h7c9 0 13-31 23-31 7 0 9 18 16 18 5 0 8-9 13-9h6" stroke="#ad9af6"/>
+    <path d="M37 86h6c9 0 12-31 22-31 8 0 10 26 17 26 7 0 10-17 16-17h4" stroke="url(#wave)"/>
+  </g>
+  </g>
 </svg>

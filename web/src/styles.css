@@ -110,7 +110,7 @@
   gap: 22px;
   min-height: 60vh;
 }
-.desktop-welcome > svg {
+.desktop-welcome > img {
   width: 48px;
   height: 48px;
   color: var(--mint);
@@ -173,8 +173,9 @@ h2 {
   padding: 7px 9px 35px;
   font-size: 17px;
 }
-.brand svg {
-  color: var(--mint);
+.brand img {
+  width: 32px;
+  height: 32px;
 }
 .room-list-heading {
   display: flex;
@@ -891,12 +892,9 @@ footer svg {
   font-weight: 700;
   letter-spacing: -0.4px;
 }
-.chat-brand svg {
-  box-sizing: content-box;
-  padding: 7px;
-  color: #fff;
-  background: #6260a9;
-  border-radius: 10px;
+.chat-brand img {
+  width: 36px;
+  height: 36px;
 }
 .sidebar-heading,
 .chat-profile {

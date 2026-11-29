@@ -15,6 +15,7 @@ export type NativeState = {
   accounts: SavedAccount[];
   active?: string;
   room?: DesktopLaunch;
+  musicRoom?: DesktopLaunch;
   launch?: DesktopLaunch & { id: string; panel?: string };
 };
 export type Helper = (command: Record<string, unknown>) => Promise<unknown>;
@@ -53,6 +54,7 @@ export class DesktopDirectory extends EventEmitter {
   private lastLaunch = "";
   private refreshed = 0;
   private polling = false;
+  private musicWrites: Promise<unknown> = Promise.resolve();
   constructor(
     readonly origin: string,
     private readonly file: string,
@@ -84,7 +86,16 @@ export class DesktopDirectory extends EventEmitter {
       invitations?: RoomInvitation[];
       selected?: string;
     };
-    if (!response.ok) throw new Error(data.error || "Account service unavailable.");
+    if (!response.ok) {
+      if (response.status === 401 && credential) {
+        const expired = this.state.accounts.find((a) => a.token === credential);
+        if (expired) {
+          await this.helper({ operation: "remove", id: expired.user.id, token: credential });
+          await this.syncLocal();
+        }
+      }
+      throw new Error(data.error || "Account service unavailable.");
+    }
     return data;
   }
   private credential() {
@@ -123,7 +134,7 @@ export class DesktopDirectory extends EventEmitter {
         })),
         active: state.active || "",
         error: "",
-        ...(changed ? { rooms: [], invitations: [], launch: null } : {}),
+        ...(changed ? { rooms: [], invitations: [], launch: null, musicRoomCode: undefined } : {}),
       };
       this.changed();
     }
@@ -137,8 +148,9 @@ export class DesktopDirectory extends EventEmitter {
       if (this.credential() && (force || Date.now() - this.refreshed > 5000)) {
         this.refreshed = Date.now();
         const active = this.model.active,
+          previousRooms = this.model.rooms,
           data = await this.api("/api/rooms");
-        if (active === this.model.active) {
+        if (active === this.model.active && this.model.rooms === previousRooms) {
           this.model = {
             ...this.model,
             rooms: data.rooms || [],
@@ -152,6 +164,7 @@ export class DesktopDirectory extends EventEmitter {
               roomName: selected.name,
               participant: selected.participant,
             };
+          await this.selectMusicRoom(active);
           this.changed();
         }
       }
@@ -190,11 +203,12 @@ export class DesktopDirectory extends EventEmitter {
       await this.syncLocal();
       await this.poll(true);
     } else if (path === "/api/accounts/logout") {
-      const id = this.model.active;
+      const id = this.model.active,
+        token = this.credential();
       try {
         await this.api(path, method, {});
       } finally {
-        await this.helper({ operation: "remove", id });
+        await this.helper({ operation: "remove", id, token });
         await this.syncLocal();
         await this.poll(true);
       }
@@ -217,6 +231,7 @@ export class DesktopDirectory extends EventEmitter {
         const selected = this.model.rooms.find((r) => r.code === this.model.launch!.code);
         if (selected) this.model.launch = { ...this.model.launch, roomName: selected.name };
       }
+      if (!room) await this.selectMusicRoom(actingAccount);
       this.changed();
     }
     return this.model;
@@ -273,6 +288,45 @@ export class DesktopDirectory extends EventEmitter {
     await this.syncLocal();
     await this.poll(true);
   }
+  selectMusicRoom(account: string, code?: string): Promise<void> {
+    const write = this.musicWrites.then(async () => {
+      const state = await this.syncLocal();
+      if (!account || account !== this.model.active || !this.credential())
+        throw new Error("Select a room from your account.");
+      const saved = state.musicRoom;
+      const rooms = this.model.rooms;
+      const selected =
+        code === undefined
+          ? rooms.find((r) => r.code === saved?.code) ||
+            rooms.find((r) => r.code === this.model.launch?.code || r.code === state.room?.code) ||
+            rooms[0]
+          : rooms.find((r) => r.code === code);
+      if (code !== undefined && !selected) throw new Error("Choose a room from your account.");
+      if (selected) {
+        const room = {
+          accountId: account,
+          code: selected.code,
+          participant: selected.participant,
+          roomName: selected.name,
+          host: selected.host,
+          port: selected.port,
+        };
+        if (
+          !saved ||
+          Object.entries(room).some(([key, v]) => saved[key as keyof DesktopLaunch] !== v)
+        )
+          await this.helper({ operation: "musicRoom", room });
+      } else if (saved) {
+        await this.helper({ operation: "clearMusicRoom", accountId: account });
+      }
+      if (account === this.model.active && this.model.musicRoomCode !== selected?.code) {
+        this.model = { ...this.model, musicRoomCode: selected?.code };
+        this.changed();
+      }
+    });
+    this.musicWrites = write.catch(() => {});
+    return write;
+  }
   async chooseRoom(code: string) {
     const room = this.model.rooms.find((r) => r.code === code);
     if (!room) throw new Error("Choose a room from your account.");
@@ -284,6 +338,7 @@ export class DesktopDirectory extends EventEmitter {
       roomName: room.name,
       accountId: this.model.active,
     };
+    await this.selectMusicRoom(this.model.active, code);
     await this.helper({ operation: "room", room: launch });
     await this.openRoom(launch);
     this.emit("launch");

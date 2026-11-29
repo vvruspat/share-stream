@@ -1,10 +1,10 @@
+import brandIcon from "../icon.svg";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   BellIcon,
   Cog6ToothIcon,
   UserCircleIcon,
   UserGroupIcon,
-  MusicalNoteIcon,
   UserPlusIcon,
   HashtagIcon,
   PlusIcon,
@@ -66,18 +66,10 @@ export function DesktopApp() {
   return <DesktopWorkspace key={model.active} model={model} />;
 }
 function DesktopWorkspace({ model }: { model: DesktopModel }) {
-  const [browse, setBrowse] = useState("");
   const [failure, setFailure] = useState("");
   const [switching, setSwitching] = useState(false);
-  useEffect(
-    () =>
-      bridge.onCommand((command) => {
-        if (command === "join") setBrowse("");
-      }),
-    [],
-  );
   const selected =
-    model.rooms.find((r) => r.id === browse) ||
+    model.rooms.find((r) => r.code === model.musicRoomCode) ||
     model.rooms.find((r) => r.code === model.launch?.code) ||
     model.rooms[0];
   const launch = model.launch;
@@ -110,7 +102,7 @@ function DesktopWorkspace({ model }: { model: DesktopModel }) {
     <div className="chat-workspace">
       <aside className="chat-sidebar">
         <div className="chat-brand">
-          <MusicalNoteIcon />
+          <img src={brandIcon} alt="" />
           Share Stream
         </div>
         <div className="sidebar-heading">
@@ -129,7 +121,13 @@ function DesktopWorkspace({ model }: { model: DesktopModel }) {
               key={r.id}
               variant="ghost"
               aria-current={selected?.id === r.id ? "page" : undefined}
-              onClick={() => setBrowse(r.id)}
+              title={`Open ${r.name} and route plug-in music here`}
+              onClick={() => {
+                setFailure("");
+                void bridge
+                  .selectMusicRoom(model.active, r.code)
+                  .catch((error: Error) => setFailure(error.message));
+              }}
             >
               <HashtagIcon />
               <span>{r.name}</span>
@@ -173,7 +171,7 @@ function DesktopWorkspace({ model }: { model: DesktopModel }) {
           ) : (
             !launch && (
               <div className="desktop-welcome">
-                <MusicalNoteIcon />
+                <img src={brandIcon} alt="" />
                 <h1>Your rooms</h1>
                 <Button onClick={() => open(user ? "rooms" : "account")}>
                   {user ? "Choose a room" : "Sign in"}

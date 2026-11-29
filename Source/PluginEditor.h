@@ -46,6 +46,8 @@ private:
     void openCollaboration();
     bool loadInvite(const juce::String&);
     ShareStreamProcessor& processor;
+    std::unique_ptr<juce::Drawable> brand;
+    juce::Label appProfile, appRoom;
     MonitorLookAndFeel theme;
     juce::TooltipWindow tooltips {this,500};
     juce::Viewport viewport;

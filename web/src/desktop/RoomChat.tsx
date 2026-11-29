@@ -115,7 +115,8 @@ export function RoomChat({ account, room }: { account: string; room: SavedRoom }
         <div>
           <h1>{room.name}</h1>
           <small>
-            {room.members.length} {room.members.length === 1 ? "member" : "members"}
+            {room.members.length} {room.members.length === 1 ? "member" : "members"} · Plug-in music
+            room
           </small>
         </div>
       </header>

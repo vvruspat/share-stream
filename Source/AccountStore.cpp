@@ -102,25 +102,31 @@ juce::var AccountStore::put(const juce::var& user,const juce::String& token) {
         auto accounts=value.getProperty("accounts").clone();auto* list=accounts.getArray();
         for(int i=list->size();--i>=0;)if((*list)[i]["user"]["id"].toString()==id)list->remove(i);
         auto* entry=new juce::DynamicObject;entry->setProperty("user",user.clone());entry->setProperty("token",token);list->add(juce::var(entry));
-        value.setProperty("accounts",accounts);value.setProperty("active",id);
+        value.setProperty("accounts",accounts);
+        if(value.getProperty("active").toString()!=id)value.removeProperty("musicRoom");
+        value.setProperty("active",id);
     });
 }
-juce::var AccountStore::remove(const juce::String& id) {
+juce::var AccountStore::remove(const juce::String& id,const juce::String& expectedToken) {
     return update([&](juce::DynamicObject& value){
         auto accounts=value.getProperty("accounts").clone();auto* list=accounts.getArray();
-        for(int i=list->size();--i>=0;)if((*list)[i]["user"]["id"].toString()==id)list->remove(i);
+        for(int i=list->size();--i>=0;)if((*list)[i]["user"]["id"].toString()==id) {
+            if(expectedToken.isNotEmpty() && (*list)[i]["token"].toString()!=expectedToken)return;
+            list->remove(i);
+        }
         value.setProperty("accounts",accounts);
-        if(value.getProperty("active").toString()==id)value.setProperty("active",juce::String());
+        if(value.getProperty("active").toString()==id){value.removeProperty("musicRoom");value.setProperty("active",juce::String());}
     });
 }
 juce::var AccountStore::select(const juce::String& id) {
     return update([&](juce::DynamicObject& value){
         bool found=id.isEmpty();for(const auto& entry:*value.getProperty("accounts").getArray())if(entry["user"]["id"].toString()==id)found=true;
         if(!found)throw juce::String("This account is no longer signed in.");
+        if(value.getProperty("active").toString()!=id)value.removeProperty("musicRoom");
         value.setProperty("active",id);
     });
 }
-juce::var AccountStore::openRoom(const juce::var& room,bool launch) {
+juce::var AccountStore::openRoom(const juce::var& room,bool launch,bool musicOnly) {
     const auto host=room["host"].toString(),participant=room["participant"].toString();
     if(!parseRoom(room["code"].toString().toStdString()) || host.isEmpty() || host.length()>253 || !host.containsOnly("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-")
         || static_cast<int>(room["port"])<1 || static_cast<int>(room["port"])>65535
@@ -128,7 +134,8 @@ juce::var AccountStore::openRoom(const juce::var& room,bool launch) {
     return update([&](juce::DynamicObject& value){
         if(room.hasProperty("accountId") && room["accountId"].toString()!=value.getProperty("active").toString())throw juce::String("The active account changed. Try again.");
         auto selected=room.clone();selected.getDynamicObject()->setProperty("accountId",value.getProperty("active"));
-        value.setProperty("room",selected);
+        if(musicOnly && room["accountId"].toString().isEmpty())throw juce::String("Sign in to select a music room.");
+        value.setProperty(musicOnly?"musicRoom":"room",selected);
         if(launch){auto command=selected.clone();command.getDynamicObject()->setProperty("id",juce::Uuid().toString());value.setProperty("launch",command);}
     });
 }

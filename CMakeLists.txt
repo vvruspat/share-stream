@@ -43,6 +43,10 @@ endif()
 if(WIN32)
   target_link_libraries(stream_core PUBLIC ws2_32 bcrypt winmm)
 endif()
+set(brand_icon "${CMAKE_CURRENT_SOURCE_DIR}/web/src/icon.svg")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${brand_icon}")
+juce_add_binary_data(share_stream_brand NAMESPACE ShareStreamBrand SOURCES "${brand_icon}")
+set_target_properties(share_stream_brand PROPERTIES POSITION_INDEPENDENT_CODE ON)
 if(SHARE_STREAM_BUILD_PRODUCTS)
 set(plugin_formats VST3)
 if(APPLE)
@@ -50,7 +54,7 @@ if(APPLE)
 endif()
 
 juce_add_plugin(ShareStream
-  COMPANY_NAME "Share Stream" BUNDLE_ID "audio.sharestream.plugin"
+  COMPANY_NAME "Share Stream" BUNDLE_ID "audio.sharestream.plugin" ICON_BIG "${brand_icon}"
   PLUGIN_MANUFACTURER_CODE Shst PLUGIN_CODE Ss01
   FORMATS ${plugin_formats} PRODUCT_NAME "Share Stream"
   IS_SYNTH FALSE NEEDS_MIDI_INPUT FALSE NEEDS_MIDI_OUTPUT FALSE IS_MIDI_EFFECT FALSE
@@ -61,14 +65,14 @@ juce_add_plugin(ShareStream
   VST3_CATEGORIES Fx Network Generator)
 target_sources(ShareStream PRIVATE Source/PluginProcessor.cpp Source/PluginEditor.cpp)
 target_compile_definitions(ShareStream PUBLIC JUCE_VST3_CAN_REPLACE_VST2=0)
-target_link_libraries(ShareStream PRIVATE stream_core juce::juce_audio_utils juce::juce_recommended_config_flags)
+target_link_libraries(ShareStream PRIVATE share_stream_brand stream_core juce::juce_audio_utils juce::juce_recommended_config_flags)
 
 juce_add_gui_app(ShareStreamReceiver PRODUCT_NAME "Share Stream"
-  COMPANY_NAME "Share Stream" BUNDLE_ID "audio.sharestream.receiver"
+  COMPANY_NAME "Share Stream" BUNDLE_ID "audio.sharestream.receiver" ICON_BIG "${brand_icon}"
   MICROPHONE_PERMISSION_ENABLED FALSE HARDENED_RUNTIME_ENABLED TRUE)
 target_sources(ShareStreamReceiver PRIVATE Source/Standalone.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp)
 target_compile_definitions(ShareStreamReceiver PRIVATE JUCE_STANDALONE_APPLICATION=1 JUCE_VST3_CAN_REPLACE_VST2=0)
-target_link_libraries(ShareStreamReceiver PRIVATE stream_core juce::juce_audio_utils juce::juce_recommended_config_flags)
+target_link_libraries(ShareStreamReceiver PRIVATE share_stream_brand stream_core juce::juce_audio_utils juce::juce_recommended_config_flags)
 if(APPLE)
   set(native_notices "${CMAKE_CURRENT_BINARY_DIR}/bundle-resources/Licenses")
   file(MAKE_DIRECTORY "${native_notices}")
@@ -124,7 +128,7 @@ add_test(NAME stream_transport COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_
 set_tests_properties(stream_transport PROPERTIES TIMEOUT 240)
 target_sources(processor_tests PRIVATE Tests/ProcessorTests.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp)
 target_include_directories(processor_tests PRIVATE Source)
-target_link_libraries(processor_tests PRIVATE stream_core juce::juce_audio_utils)
+target_link_libraries(processor_tests PRIVATE share_stream_brand stream_core juce::juce_audio_utils)
 target_compile_definitions(processor_tests PRIVATE SHARE_STREAM_RELAY_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}/server/relay.py" SHARE_STREAM_PYTHON="${Python3_EXECUTABLE}")
 target_compile_definitions(processor_tests PRIVATE SHARE_STREAM_MONITOR_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/Tests/MonitorGains.json")
 if(SHARE_STREAM_BUILD_PRODUCTS)
@@ -154,7 +158,7 @@ target_link_libraries(update_probe PRIVATE stream_core)
 set(SHARE_STREAM_INSTALLER_PAYLOAD "" CACHE FILEPATH "Signed, stapled payload ZIP for the macOS installer")
 if(SHARE_STREAM_BUILD_PRODUCTS AND APPLE AND SHARE_STREAM_INSTALLER_PAYLOAD)
   juce_add_gui_app(ShareStreamInstaller PRODUCT_NAME "Share Stream Setup"
-    COMPANY_NAME "Share Stream" BUNDLE_ID "audio.sharestream.installer"
+    COMPANY_NAME "Share Stream" BUNDLE_ID "audio.sharestream.installer" ICON_BIG "${brand_icon}"
     MICROPHONE_PERMISSION_ENABLED FALSE HARDENED_RUNTIME_ENABLED TRUE)
   target_sources(ShareStreamInstaller PRIVATE Source/Installer.cpp)
   target_link_libraries(ShareStreamInstaller PRIVATE stream_core juce::juce_gui_extra)

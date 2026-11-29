@@ -22,6 +22,7 @@ const bridge: DesktopBridge = {
   messages: (...args) => ipcRenderer.invoke("sharestream:messages", ...args),
   postMessage: (...args) => ipcRenderer.invoke("sharestream:post-message", ...args),
   selectAccount: (id) => ipcRenderer.invoke("sharestream:account", id),
+  selectMusicRoom: (account, code) => ipcRenderer.invoke("sharestream:music-room", account, code),
   selectRoom: (code) => ipcRenderer.invoke("sharestream:room", code),
   openWindow: (kind) => ipcRenderer.invoke("sharestream:window", kind),
   closeWindow: () => ipcRenderer.send("sharestream:close"),

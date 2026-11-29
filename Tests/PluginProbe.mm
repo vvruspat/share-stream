@@ -4,6 +4,7 @@
 #include <chrono>
 #include "StreamEngine.h"
 #include "ProbeEnvironment.h"
+#include "DesktopRouteFixture.h"
 #import <Cocoa/Cocoa.h>
 
 static bool verify(juce::AudioPluginInstance& plugin,int blockSize,double rate,bool listen) {
@@ -69,6 +70,7 @@ struct ProcessorState {
 static bool network(juce::AudioPluginInstance& plugin,int port) {
     ProcessorState state(plugin);if(!state.config)return false;
     sharestream::Connection c;c.host="127.0.0.1";c.port=port;c.code=sharestream::newRoomCode();c.jitterMs=10;
+    publishTestRoom(c,signInTestAccount("Probe"),"Probe room");
     auto& config=*state.config;
     config.setAttribute("role",2);config.setAttribute("server",c.host);config.setAttribute("port",port);config.setAttribute("room",c.code);config.setAttribute("jitter",10);
     if(!state.apply(plugin))return false;
@@ -107,6 +109,8 @@ static int run(int argc,char** argv) {
     if(argc!=2 && argc!=4) {std::cerr<<"Usage: plugin_probe /absolute/path/Share Stream.vst3\n";return 2;}
     if(!isolateProbeFromSavedSessions()){std::cerr<<"Could not isolate plug-in probe preferences\n";return 1;}
     juce::ScopedJuceInitialiser_GUI gui;
+    std::optional<ScopedDesktopStore> store;
+    if(argc==4)store.emplace();
     std::unique_ptr<juce::AudioPluginFormat> format;
     if(juce::String(argv[1]).endsWithIgnoreCase(".component"))format=std::make_unique<juce::AudioUnitPluginFormat>();
     else format=std::make_unique<juce::VST3PluginFormat>();

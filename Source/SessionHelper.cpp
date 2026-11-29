@@ -14,9 +14,14 @@ int main(int argc,char** argv) {
         const auto request=juce::JSON::parse(input);const auto operation=request["operation"].toString();
         juce::var state;
         if(operation=="put")state=AccountStore::put(request["user"],request["token"].toString());
-        else if(operation=="remove")state=AccountStore::remove(request["id"].toString());
+        else if(operation=="remove")state=AccountStore::remove(request["id"].toString(),request["token"].toString());
         else if(operation=="select")state=AccountStore::select(request["id"].toString());
         else if(operation=="room" || operation=="launch")state=AccountStore::openRoom(request["room"],operation=="launch");
+        else if(operation=="musicRoom")state=AccountStore::openRoom(request["room"],false,true);
+        else if(operation=="clearMusicRoom")state=AccountStore::update([&](juce::DynamicObject& store){
+            if(store.getProperty("active")!=request["accountId"])throw juce::String("The active account changed.");
+            store.removeProperty("musicRoom");
+        });
         else if(operation=="read")state=AccountStore::read();
         else throw juce::String("Invalid account operation.");
         std::cout<<juce::JSON::toString(AccountStore::summary(state),true)<<std::endl;return 0;

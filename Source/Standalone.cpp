@@ -50,7 +50,7 @@ private:
         options.useNativeTitleBar=true;options.resizable=false;options.componentToCentreAround=this;
         options.launchAsync();
     }
-    ShareStreamProcessor processor;
+    ShareStreamProcessor processor {ShareStreamProcessor::Routing::receiver};
     std::unique_ptr<ShareStreamEditor> editor;
     juce::ApplicationProperties settings;
 };

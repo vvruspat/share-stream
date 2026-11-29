@@ -307,6 +307,11 @@ else {
         trusted(event);
         await directory.selectAccount(id);
       });
+      ipcMain.handle("sharestream:music-room", (event, account, code) => {
+        trusted(event);
+        if (typeof code !== "string") throw new Error("Choose a room from your account.");
+        return directory.selectMusicRoom(account, code);
+      });
       ipcMain.handle("sharestream:room", async (event, code) => {
         trusted(event);
         await directory.chooseRoom(code);
