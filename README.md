@@ -12,9 +12,7 @@
 
 Native VST3 and standalone receiver for macOS, Windows and Linux; Audio Unit on macOS.
 Default relay: **stream.whitesquirrel.digital:48100 UDP**.
-Version **0.6.0** adds **Share Stream Chat**, a separate macOS app for voice and
-screen sharing. VST3, AU, receiver and Chat share one local login and room.
-In this development version, **Open Share Stream Chat** opens the desktop conversation, voice and shared screens together. Room members can read and send messages outside a call. Sign in and select a room in Chat’s sidebar to route VST3/AU music there under your account. The active DAW insert automatically sends stereo audio to the selected room while Chat is running. The local mix passes through at unity. Bypassing the insert, quitting Chat, or signing out stops transmission. Voice and screen stay in their current call until you choose to switch.
+In **0.7.0**, **Open Share Stream Chat** brings room messages, voice and shared screens into one macOS app. Room members can read and send messages outside a call. Sign in and select a room in Chat’s sidebar to route VST3/AU music there under your account. The active DAW insert automatically sends stereo audio to the selected room while Chat is running. The local mix passes through at unity. Bypassing the insert, quitting Chat, or signing out stops transmission. Voice and screen stay in their current call until you choose to switch.
 
 In **Participants**, adjust the slider next to each person to set their voice to 0–200% on your output. The standalone music receiver remembers its connection and output settings. Microphone and screen always require a button click.
 
@@ -24,8 +22,7 @@ the recipient accepts or declines them in the app. Passwords accept any 3+
 characters. Music still supports Float32, PCM24 and Opus 320 kbps, independent
 local monitoring, direct P2P with relay fallback and up to eight participants.
 
-This version is prepared for the next release; production changes arrive through
-the tagged release and Coolify deployment. Current builds target **macOS only**.
+Release 0.7.0 targets **macOS only**, on Intel and Apple Silicon.
 Chat and the app-managed plug-in workflow require **macOS 13+**. The standalone music receiver supports macOS 12.
 The existing browser client remains available for compatibility.
 React, TypeScript, Vite+, styled Radix UI and Heroicons are shared with Chat.
