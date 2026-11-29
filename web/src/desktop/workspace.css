@@ -85,7 +85,7 @@
   background: linear-gradient(110deg, #f8bd5b, #f4ae48);
   font-weight: 650;
 }
-.chat-workspace .button--ghost:not([aria-current="page"]):hover {
+.chat-workspace .button--ghost:not(.is-active, [aria-current="page"]):hover:not(:disabled) {
   background: #303945;
 }
 .chat-workspace .button--ghost:not(.is-active) {

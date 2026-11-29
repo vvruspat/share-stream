@@ -24,7 +24,7 @@ import { initials, loadDisplayName, saveDisplayName } from "./call/profile.js";
 import { invitationLink, type Invitation } from "./call/invitation.js";
 import type { VoiceMode } from "./call/Call.js";
 import { RoomDirectory } from "./components/RoomDirectory.js";
-import type { StereoPeaks } from "./audio/monitor.js";
+import { meterFraction, type StereoPeaks } from "./audio/monitor.js";
 
 const supported =
   typeof navigator.mediaDevices?.getUserMedia === "function" &&
@@ -287,8 +287,7 @@ export function Session({
 
   const [meters, setMeters] = useState<Record<string, number>>({});
   const reportPeer = useCallback((id: string, peaks: StereoPeaks) => {
-    const db = 20 * Math.log10(Math.max(...peaks));
-    const count = Math.max(0, Math.min(12, Math.ceil((db + 60) / 5)));
+    const count = Math.ceil(12 * meterFraction(Math.max(...peaks)));
     setMeters((previous) => {
       if ((previous[id] || 0) === count) return previous;
       const next = { ...previous };
