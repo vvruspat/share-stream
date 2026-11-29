@@ -120,12 +120,13 @@ ShareStreamEditor::ShareStreamEditor(ShareStreamProcessor& p) : AudioProcessorEd
         });
     };
     if(processor.followsDesktop()) {
-        for(auto* button:{&accountMenu,&roomPicker,&roomMenu,&invite})button->setVisible(false);
+        for(auto* button:{&accountMenu,&roomPicker,&roomMenu,&invite,&send,&receive,&connect})button->setVisible(false);
         addAndMakeVisible(appProfile);labelStyle(appProfile);appProfile.setJustificationType(juce::Justification::centredRight);
         content.addAndMakeVisible(appRoom);labelStyle(appRoom,22);appRoom.setColour(juce::Label::textColourId,text);
+        for(auto* item:std::initializer_list<juce::Component*>{&gain,&monitor,&hint})item->setVisible(false);
         collaboration.setButtonText("Open Share Stream Chat");
     }
-    setSize(560,660);updateMode();startTimerHz(20);timerCallback();
+    setSize(560,processor.followsDesktop()?406:660);updateMode();startTimerHz(20);timerCallback();
 }
 ShareStreamEditor::~ShareStreamEditor(){stopTimer();settingsWindow.reset();settingsContent.setLookAndFeel(nullptr);viewport.setViewedComponent(nullptr,false);setLookAndFeel(nullptr);}
 void ShareStreamEditor::showSettings() {
@@ -144,6 +145,10 @@ void ShareStreamEditor::saveConfiguration(){
     if(c.role==sharestream::Role::send && quality.getSelectedId()>0)c.quality=static_cast<sharestream::AudioQuality>(quality.getSelectedId()-1);processor.setConfiguration(c);
 }
 void ShareStreamEditor::updateMode(){
+    if(processor.followsDesktop()) {
+        quality.setSelectedId(static_cast<int>(processor.configuration().quality)+1,juce::dontSendNotification);
+        return;
+    }
     const bool listening=processor.configuration().role==sharestream::Role::receive;
     send.setToggleState(!listening,juce::dontSendNotification);receive.setToggleState(listening,juce::dontSendNotification);send.setVisible(!processor.standalone());
     const juce::String parameter=listening?"listenMonitorDb":"sendMonitorDb";
@@ -362,14 +367,16 @@ void ShareStreamEditor::timerCallback(){
     connect.setColour(juce::TextButton::textColourOffId,running?text:background);
     updateMode();
     juce::String message;
-    if(processor.followsDesktop() && config.code.empty())
-        message=processor.desktopUserName().isEmpty()?"Sign in and choose a room in Share Stream Chat.":"Choose a room in Share Stream Chat.";
+    if(processor.followsDesktop() && !processor.desktopOnline())message="Open Share Stream Chat to stream from your DAW.";
+    else if(processor.followsDesktop() && config.code.empty())message=processor.desktopUserName().isEmpty()?"Sign in and choose a room in Share Stream Chat.":"Choose a room in Share Stream Chat.";
     else if(!lastStats.error.empty())message=lastStats.error;
+    else if(processor.followsDesktop() && !running)message="Waiting for active DAW audio";
     else if(!running)message=sending?"Music starts when you choose Start sending.":"Connect when you are ready to listen.";
     else if(lastStats.waitingForAudio)message="Waiting for DAW audio. Enable playback or monitoring.";
     else if(!lastStats.relay && !lastStats.direct)message="Connecting music...";
     else if(!lastStats.peer)message=sending?"Ready / waiting for listeners":"Waiting for someone to send music";
     else message=sending?"Sending to "+juce::String(lastStats.peers)+(lastStats.peers==1?" listener":" listeners"):"Listening to the room's music";
+    if(processor.followsDesktop() && noticeTicks>0)message=notice;
     status.setText(message,juce::dontSendNotification);status.setColour(juce::Label::textColourId,!lastStats.error.empty()?juce::Colour(0xffffb19a):muted);
     const auto rtt=lastStats.direct?lastStats.directRttMs:lastStats.rttMs;
     stats.setText((lastStats.direct?"Peer RTT ":"Relay RTT ")+(rtt>0?juce::String(rtt,1)+" ms":"-")+"  /  Buffer "+juce::String(lastStats.jitterMs,0)+" ms  /  P2P "+juce::String(lastStats.directPeers)+" / Relay "+juce::String(std::max(0,lastStats.peers-lastStats.directPeers))+"\nPackets "+juce::String(lastStats.packets)+"  /  Lost "+juce::String(lastStats.lost)+"  /  Dropouts "+juce::String(lastStats.underruns),juce::dontSendNotification);
@@ -400,6 +407,18 @@ void ShareStreamEditor::paintContent(juce::Graphics& g){
     for(const auto& p:people)names.add(p.name);
     const int labelX=std::max(70,x+14);g.setColour(muted);g.setFont(juce::Font(juce::FontOptions(12)));g.drawText(names.joinIntoString(", "),labelX,83,470-labelX,26,juce::Justification::left,true);
     g.drawText(juce::String(people.size())+"  >",474,83,62,26,juce::Justification::right);
+    if(processor.followsDesktop()) {
+        g.setColour(text);g.setFont(juce::Font(juce::FontOptions(14)));g.drawText("DAW input",24,122,260,22,juce::Justification::left);
+        for(int ch=0;ch<2;++ch) {
+            const float y=154.0f+ch*10.0f;
+            const float db=juce::Decibels::gainToDecibels(theme.peaks[ch],-60.0f);
+            g.setColour(muted);g.setFont(juce::Font(juce::FontOptions(9)));g.drawText(ch==0?"L":"R",24,static_cast<int>(y)-3,12,11,juce::Justification::left);
+            const auto bar=juce::Rectangle<float>(40,y,496,5);
+            g.setColour(border);g.fillRoundedRectangle(bar,2);
+            g.setColour(green);g.fillRoundedRectangle(bar.withWidth(bar.getWidth()*juce::jlimit(0.0f,1.0f,(db+60.0f)/60.0f)),2);
+        }
+        return;
+    }
     g.setColour(panel);g.fillRoundedRectangle(24,134,512,174,12);g.setColour(border);g.drawRoundedRectangle(24,134,512,174,12,1);
     g.setColour(text);g.setFont(juce::Font(juce::FontOptions(16).withStyle("Bold")));g.drawText(processor.configuration().role==sharestream::Role::send?"Music from your DAW":"Music from the room",44,189,472,24,juce::Justification::left);
     g.setColour(muted);g.setFont(juce::Font(juce::FontOptions(14)));g.drawText("Local monitor",24,monitorY,340,26,juce::Justification::left);
@@ -408,7 +427,7 @@ void ShareStreamEditor::paintContent(juce::Graphics& g){
 }
 void ShareStreamEditor::resized(){
     const int width=560;viewport.setBounds(0,71,width,getHeight()-172);
-    monitorY=328;settingsY=24;content.setSize(width,478);
+    monitorY=328;settingsY=24;content.setSize(width,processor.followsDesktop()?215:478);
     accountMenu.setBounds(374,18,162,36);
     notifications.setBounds(268,18,98,36);
     roomPicker.setBounds(24,32,354,38);invite.setBounds(390,34,90,34);roomMenu.setBounds(492,34,44,34);participants.setBounds(24,78,512,38);
@@ -423,6 +442,9 @@ void ShareStreamEditor::resized(){
     if(follower) {
         for(auto* c:std::initializer_list<juce::Component*>{&serverLabel,&server,&portLabel,&port,&roomLabel,&room,&newRoom,&paste})c->setVisible(false);
         appProfile.setBounds(272,18,264,36);appRoom.setBounds(24,29,512,44);
+        status.setBounds(24,178,512,28);peak.setBounds(310,122,226,22);
+        buffer.setVisible(false);bufferLabel.setVisible(false);
+
     }
     const int y=follower?settingsY-156:settingsY;
     serverLabel.setBounds(24,y,360,20);portLabel.setBounds(430,y,106,20);server.setBounds(24,y+26,392,40);port.setBounds(430,y+26,106,40);

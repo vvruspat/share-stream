@@ -20,21 +20,15 @@ and receiver jitter-buffer behavior remain independent of room membership.
 ## Native controls
 
 The plug-in displays the current desktop account and room. Use **Open Share Stream
-Chat** to sign in or choose a room. Select Send or Listen and use the music
-button to start or stop. Project recall restores audio settings. The shared
-desktop session supplies the destination, including when opening older projects.
-The standalone receiver also supports its own room controls and output settings.
+Chat** to sign in or choose a room. VST3 and AU send automatically while the
+desktop app is running and the host is feeding live input. The stereo meter shows
+the DAW input level. Bypass, deactivation, offline rendering, and quitting Chat
+stop transmission. Reopening the plug-in editor has no effect on routing. Old
+Listen projects load as send-only inserts and pass the local mix through at unity.
 
-Local monitor displays one slider bound to the selected role's existing host
-parameter. Both per-role settings remain saved in DAW state. The engine's
--60 to +6 dB range and 0.1 dB step are preserved; -60 dB is mute. The L/R tracks
-measure the actual stereo output after the smoothed local gain. Their signal
-scale is -60 to 0 dBFS, independent of the gain thumb. The peak readout is also
-post-monitor, and stale meters clear when callbacks stop. Music is captured
-before monitoring gain, so local mute does not mute the remote stream.
-
-The separate Settings window contains quality, network buffer and packet diagnostics.
-The standalone receiver also exposes the connection address, invitation and output device.
+The standalone receiver has its own connection and room controls. Its local
+monitor ranges from −60 to +6 dB and its meters show post-monitor output. Settings
+opens a separate window with transport diagnostics and, on the receiver, device selection.
 
 ## Browser controls
 

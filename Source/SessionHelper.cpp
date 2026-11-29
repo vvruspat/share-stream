@@ -20,7 +20,7 @@ int main(int argc,char** argv) {
         else if(operation=="musicRoom")state=AccountStore::openRoom(request["room"],false,true);
         else if(operation=="clearMusicRoom")state=AccountStore::update([&](juce::DynamicObject& store){
             if(store.getProperty("active")!=request["accountId"])throw juce::String("The active account changed.");
-            store.removeProperty("musicRoom");
+            store.setProperty("musicRoom",juce::var());
         });
         else if(operation=="read")state=AccountStore::read();
         else throw juce::String("Invalid account operation.");

@@ -9,6 +9,7 @@ class AccountStore {
 public:
     static bool enabled();
     static juce::File file();
+    static bool desktopRunning();
     static juce::var read();
     static juce::var update(const std::function<void(juce::DynamicObject&)>&);
     static juce::var put(const juce::var& user, const juce::String& token);

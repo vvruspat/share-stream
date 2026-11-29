@@ -62,7 +62,7 @@ juce_add_plugin(ShareStream
   COPY_PLUGIN_AFTER_BUILD FALSE
   MICROPHONE_PERMISSION_ENABLED FALSE
   HARDENED_RUNTIME_ENABLED TRUE
-  VST3_CATEGORIES Fx Network Generator)
+  VST3_CATEGORIES Fx Network)
 target_sources(ShareStream PRIVATE Source/PluginProcessor.cpp Source/PluginEditor.cpp)
 target_compile_definitions(ShareStream PUBLIC JUCE_VST3_CAN_REPLACE_VST2=0)
 target_link_libraries(ShareStream PRIVATE share_stream_brand stream_core juce::juce_audio_utils juce::juce_recommended_config_flags)

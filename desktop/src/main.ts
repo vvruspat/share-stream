@@ -14,6 +14,7 @@ import type { IpcMainInvokeEvent, IpcMainEvent } from "electron";
 import { spawn } from "node:child_process";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { announceDesktop } from "./musicPresence.js";
 import { DesktopDirectory, serverOrigin } from "./directory.js";
 import type { DesktopWindow } from "../../web/shared/desktop.js" with {
   "resolution-mode": "import",
@@ -59,6 +60,7 @@ const panels = new Set<DesktopWindow>([
 let directory: DesktopDirectory;
 let timer: ReturnType<typeof setInterval>;
 let quitting = false;
+let endMusicPresence: (() => void) | undefined;
 
 function helper(command?: Record<string, unknown>): Promise<any> {
   const binary =
@@ -175,6 +177,8 @@ else {
   app.on("before-quit", () => {
     quitting = true;
     clearInterval(timer);
+    endMusicPresence?.();
+    endMusicPresence = undefined;
   });
   void app
     .whenReady()
@@ -399,6 +403,8 @@ else {
       });
       show("main");
       await directory.poll(true);
+      if (quitting) return;
+      endMusicPresence = announceDesktop(paths.accounts);
       timer = setInterval(() => void directory.refreshLocal().then(() => directory.poll()), 500);
     })
     .catch(() => {

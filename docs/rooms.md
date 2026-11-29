@@ -18,13 +18,11 @@ The recipient must choose **Accept and join** or **Decline**. Until acceptance,
 no membership or room code is granted. Copy code/link remains a bearer invitation:
 anyone holding it can explicitly join the room.
 
-Room, Send/Listen role, network quality/buffer and monitor settings persist locally.
-On launch the last music connection resumes automatically. DAW project state also
-remembers connection intent; explicit Disconnect stays disconnected. If music is
-already connected, selecting a different room keeps that role and connection.
-Switching accounts or signing out stops the plug-in transport. Chat restores the selected room, while **microphone and screen always start off**.
-Leaving voice stops capture without deleting the saved room or stopping native
-music. Reopening Voice & screen can join the same chat again.
+Chat persists the selected room. VST3 and AU follow the live desktop session and
+start whenever the DAW provides real-time input. Bypassing or removing the insert,
+losing the desktop session, or signing out stops the sender. Closing the plug-in
+editor keeps it active. The receiver remembers its previous connection and monitor
+level. Microphone and screen capture start only with a user action.
 
 Up to 64 accounts can save a room and each account can save 100 rooms. Media
 supports eight simultaneous participants: one native sender and up to seven

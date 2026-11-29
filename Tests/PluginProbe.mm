@@ -18,21 +18,6 @@ static bool verify(juce::AudioPluginInstance& plugin,int blockSize,double rate,b
     }
     plugin.releaseResources();return true;
 }
-#import <Cocoa/Cocoa.h>
-// Exercise the embedded plug-in's public accessibility action. The host editor
-// wraps a native NSView, so its JUCE child tree does not contain plug-in controls.
-static id findButton(id root,NSString* title,int depth=0) {
-    if(!root || depth>30)return nil;
-    if([root respondsToSelector:@selector(accessibilityTitle)] && [[root accessibilityTitle] isEqualToString:title] && [root respondsToSelector:@selector(accessibilityPerformPress)])return root;
-    if([root respondsToSelector:@selector(accessibilityChildren)])for(id child in [root accessibilityChildren])if(id found=findButton(child,title,depth+1))return found;
-    return nil;
-}
-class ProbeWindow final:public juce::DocumentWindow {
-public:
-    ProbeWindow():DocumentWindow("Share Stream synthetic receiver test",juce::Colours::black,0){setUsingNativeTitleBar(true);}
-    void closeButtonPressed() override {}
-};
-static void pump() {[[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];}
 struct ProcessorState {
     juce::MemoryBlock state,componentData;
     std::unique_ptr<juce::XmlElement> wrapper,config;
@@ -71,39 +56,30 @@ static bool network(juce::AudioPluginInstance& plugin,int port) {
     ProcessorState state(plugin);if(!state.config)return false;
     sharestream::Connection c;c.host="127.0.0.1";c.port=port;c.code=sharestream::newRoomCode();c.jitterMs=10;
     publishTestRoom(c,signInTestAccount("Probe"),"Probe room");
-    auto& config=*state.config;
-    config.setAttribute("role",2);config.setAttribute("server",c.host);config.setAttribute("port",port);config.setAttribute("room",c.code);config.setAttribute("jitter",10);
+    desktopPulse();
+    state.config->setAttribute("role",2);
+    state.config->setAttribute("sendMonitorDb",-60);
     if(!state.apply(plugin))return false;
-    auto layout=plugin.getBusesLayout();layout.inputBuses.set(0,juce::AudioChannelSet::disabled());
-    const bool inputDisabled=plugin.setBusesLayout(layout);
-    // AU effect hosts can require an enabled input bus even for a source. Its
-    // buffer remains entirely silent; VST3 must also support disabling the bus.
-    if(!inputDisabled && plugin.getPluginDescription().pluginFormatName!="AudioUnit"){std::cerr<<"Output-only layout rejected\n";return false;}
-    plugin.prepareToPlay(48000,128);
-    std::unique_ptr<juce::AudioProcessorEditor> editor(plugin.createEditorIfNeeded());
-    if(!editor)return false;
-    ProbeWindow window;window.setContentNonOwned(editor.get(),true);window.centreWithSize(700,580);window.setVisible(true);pump();
-    auto* view=(NSView*)window.getPeer()->getNativeHandle();
-    id connect=findButton(view,@"Connect music");
-    if(!connect){std::cerr<<"Connect music accessibility action not found\n";window.clearContentComponent();return false;}
-    if(![connect accessibilityPerformPress]) {std::cerr<<"Connect music accessibility action rejected\n";window.clearContentComponent();return false;}
-    // triggerClick posts a JUCE message. Wait for the public UI state change
-    // before suspending the UI loop to simulate audio; a fixed 50 ms races CI.
-    const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(2);
-    while(!findButton(view,@"Disconnect music") && std::chrono::steady_clock::now()<deadline)pump();
-    if(!findButton(view,@"Disconnect music")) {std::cerr<<"Connect music action did not reach the processor\n";window.clearContentComponent();return false;}
-    sharestream::StreamEngine sender;sender.prepare(48000,128);if(!sender.connect(c))return false;
+    plugin.setPlayConfigDetails(2,2,48000,128);plugin.prepareToPlay(48000,128);
+    sharestream::StreamEngine receiver;receiver.prepare(48000,128);c.role=sharestream::Role::receive;
+    if(!receiver.connect(c))return false;
     juce::AudioBuffer<float> tx(2,128),rx(2,128);juce::MidiBuffer midi;
-    int audible=0;const auto start=std::chrono::steady_clock::now();
-    for(int i=0;i<1125;++i) {
+    int audible=0;
+    const auto start=std::chrono::steady_clock::now();
+    for(int i=0;i<1400;++i) {
         std::this_thread::sleep_until(start+std::chrono::microseconds(i*8000/3));
-        for(int n=0;n<128;++n){tx.setSample(0,n,0.125f);tx.setSample(1,n,-0.25f);}
-        sender.process(tx.getArrayOfWritePointers(),2,128);rx.clear();plugin.processBlock(rx,midi);
-        if(i>375 && rx.getMagnitude(0,0,128)>0.05f && rx.getSample(1,127)<-0.1f)++audible;
+        if(i%250==0)desktopPulse();
+        for(int n=0;n<128;++n){tx.setSample(0,n,.125f);tx.setSample(1,n,-.25f);}
+        plugin.processBlock(tx,midi);
+        if(tx.getSample(0,127)!=.125f || tx.getSample(1,127)!=-.25f)return false;
+        rx.clear();receiver.process(rx.getArrayOfWritePointers(),2,128);
+        if(i>650 && rx.getSample(0,127)>.1f && rx.getSample(1,127)<-.2f)++audible;
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode,0.0001,false);
     }
-    sender.disconnect();window.clearContentComponent();editor.reset();plugin.releaseResources();
-    if(audible<600){std::cerr<<"Plug-in received too few audible blocks: "<<audible<<"\n";return false;}
-    std::cout<<"PASS: actual "<<plugin.getPluginDescription().pluginFormatName<<" Listen with "<<(inputDisabled?"disabled":"silent")<<" input, encrypted UDP and stereo output ("<<audible<<" blocks)\n";return true;
+    receiver.disconnect();plugin.releaseResources();
+    if(audible<520){std::cerr<<"Too few automatically streamed stereo blocks: "<<audible<<"\n";return false;}
+    std::cout<<"PASS: actual plug-in sends DAW stereo to the desktop room with the editor closed\n";
+    return true;
 }
 static int run(int argc,char** argv) {
     if(argc!=2 && argc!=4) {std::cerr<<"Usage: plugin_probe /absolute/path/Share Stream.vst3\n";return 2;}
@@ -119,18 +95,18 @@ static int run(int argc,char** argv) {
     if(descriptions.isEmpty()){std::cerr<<"VST3 scan failed\n";return 1;}
     juce::String error;auto plugin=format->createInstanceFromDescription(*descriptions[0],48000,128,error);
     if(!plugin){std::cerr<<error<<'\n';return 1;}
-    if(!std::isinf(plugin->getTailLengthSeconds())){std::cerr<<"Network source must advertise an infinite tail\n";return 1;}
+    if(plugin->getTailLengthSeconds()!=0){std::cerr<<"Send-only insert must have zero tail\n";return 1;}
     for(auto rate:{44100.0,48000.0,96000.0})for(auto block:{64,137,512})
         if(!verify(*plugin,block,rate,false)){std::cerr<<"Send passthrough failed\n";return 1;}
     ProcessorState state(*plugin);
     if(!state.config){std::cerr<<"Processor state export failed\n";return 1;}
     state.config->setAttribute("role",2);
     if(!state.apply(*plugin))return 1;
-    if(!verify(*plugin,128,48000,true)){std::cerr<<"Disconnected Listen must be silent\n";return 1;}
+    if(!verify(*plugin,128,48000,false)){std::cerr<<"Old Listen projects must pass DAW audio through\n";return 1;}
     ProcessorState restored(*plugin);
-    if(!restored.config || restored.config->getIntAttribute("role")!=2){std::cerr<<"State restore failed\n";return 1;}
+    if(!restored.config || restored.config->hasAttribute("role")){std::cerr<<"State restore failed\n";return 1;}
     if(argc==4 && !network(*plugin,std::stoi(argv[3])))return 1;
-    std::cout<<"PASS: plugin factory, instantiation, 9 audio configurations, transparent Send, silent Listen, state restore\n";
+    std::cout<<"PASS: plugin factory, instantiation, 9 audio configurations, transparent Send, legacy Listen project migration\n";
     return 0;
 }
 

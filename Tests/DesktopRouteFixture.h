@@ -2,6 +2,25 @@
 #include "AccountStore.h"
 #include "StreamEngine.h"
 #include <stdexcept>
+#if JUCE_WINDOWS
+ #include <process.h>
+#else
+ #include <unistd.h>
+#endif
+
+inline juce::File testDesktopLease() {
+    const auto f=sharestream::AccountStore::file();
+    return f.getSiblingFile(f.getFileName()+".desktop");
+}
+inline void desktopPulse() {
+#if JUCE_WINDOWS
+    const auto pid=::_getpid();
+#else
+    const auto pid=::getpid();
+#endif
+    if(!testDesktopLease().replaceWithText(juce::String(pid)))throw std::runtime_error("Could not announce test desktop");
+}
+
 
 class ScopedDesktopStore {
 public:

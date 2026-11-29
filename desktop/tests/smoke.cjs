@@ -90,6 +90,10 @@ test(
       await account.getByRole("button", { name: "Create account", exact: true }).click();
       await main.getByRole("button", { name: "desktop_test", exact: true }).waitFor();
       await watcher;
+      assert.equal(
+        Number(await readFile(env.SHARE_STREAM_ACCOUNT_FILE + ".desktop", "utf8")),
+        application.process().pid,
+      );
       const stored = JSON.parse(await readFile(env.SHARE_STREAM_ACCOUNT_FILE, "utf8"));
       assert.equal(stored.accounts.length, 1);
       assert.equal(stored.active, stored.accounts[0].user.id);
@@ -290,7 +294,7 @@ test(
       const created = await request(a.main, "/api/rooms", "POST", {
           code: "9".repeat(32),
           name: "Pair mix",
-          host: "stream.whitesquirrel.digital",
+          host: "127.0.0.1",
           port: 48100,
         }),
         room = created.rooms.find((r) => r.code === "9".repeat(32));
@@ -411,7 +415,15 @@ test(
       await helperCommand(envB, { operation: "launch", room: stored.room });
       await expect(b.main.locator("#status")).toHaveText("Connected");
       assert.deepEqual(await b.main.evaluate(() => window.mediaRequests), { audio: 1, display: 0 });
+      const senderReady = join(temporary, "native-sender-ready");
+      const senderStopped = probe(["--watch-desktop-exit", senderReady], {
+        ...envB,
+        SHARE_STREAM_PRESENCE_URL: "disabled",
+      });
+      await expect.poll(() => readFile(senderReady, "utf8").catch(() => "")).toBe("streaming");
       await b.application.close();
+      await senderStopped;
+      assert.equal(await readFile(envB.SHARE_STREAM_ACCOUNT_FILE + ".desktop", "utf8"), "");
       applications.splice(applications.indexOf(b.application), 1);
       const reopened = await launch(envB);
       await reopened.main

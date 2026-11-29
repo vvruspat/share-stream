@@ -15,7 +15,7 @@ export type NativeState = {
   accounts: SavedAccount[];
   active?: string;
   room?: DesktopLaunch;
-  musicRoom?: DesktopLaunch;
+  musicRoom?: DesktopLaunch | null;
   launch?: DesktopLaunch & { id: string; panel?: string };
 };
 export type Helper = (command: Record<string, unknown>) => Promise<unknown>;
@@ -183,6 +183,7 @@ export class DesktopDirectory extends EventEmitter {
       } else if (
         !this.model.launch &&
         state.room &&
+        (!this.credential() || this.model.rooms.some((r) => r.code === state.room?.code)) &&
         (!state.room.accountId || state.room.accountId === this.model.active)
       ) {
         await this.openRoom(state.room);
@@ -297,9 +298,13 @@ export class DesktopDirectory extends EventEmitter {
       const rooms = this.model.rooms;
       const selected =
         code === undefined
-          ? rooms.find((r) => r.code === saved?.code) ||
-            rooms.find((r) => r.code === this.model.launch?.code || r.code === state.room?.code) ||
-            rooms[0]
+          ? rooms.find(
+              (r) =>
+                r.code ===
+                (saved === undefined && state.room?.accountId === account
+                  ? state.room.code
+                  : saved?.code),
+            )
           : rooms.find((r) => r.code === code);
       if (code !== undefined && !selected) throw new Error("Choose a room from your account.");
       if (selected) {

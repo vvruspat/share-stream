@@ -69,7 +69,7 @@ static juce::Component* control(juce::Component& parent,const juce::String& id) 
     return nullptr;
 }
 static void monitorControls() {
-    ShareStreamProcessor processor;processor.prepareToPlay(48000,128);
+    ShareStreamProcessor processor(ShareStreamProcessor::Routing::receiver);processor.prepareToPlay(48000,128);
     std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditor());
     const auto originalSize=editor->getBounds();
     juce::TextButton* settings=nullptr;
@@ -226,61 +226,76 @@ int main(int argc,char** argv) {
     try {
         juce::ScopedJuceInitialiser_GUI gui;
         if(argc==2 && std::string(argv[1])=="--resume-session") {
-            Relay relay;StreamEngine sender;sender.prepare(48000,128);
-            Connection c;c.host="127.0.0.1";c.port=relay.port;c.code=newRoomCode();c.jitterMs=10;
-            check(sender.connect(c),"start persistent-session sender");
-            c.role=Role::receive;
+            Relay relay;
+            Connection c;c.host="127.0.0.1";c.port=relay.port;c.code=newRoomCode();
             const auto account=signInTestAccount("Producer");
-            ShareStreamProcessor fresh;
-            check(!fresh.start() && fresh.configuration().code.empty(),"sign-in alone cannot create a guest stream");
-            {
-                std::unique_ptr<juce::AudioProcessorEditor> ui(fresh.createEditor());
-                for(auto id:{"account-menu","room-picker"}) {
-                    auto* item=control(*ui,id);
-                    check(!item || !item->isVisible(),"plug-in has no account or room picker");
-                }
-                check(!control(*ui,"music-connect")->isEnabled(),"missing app selection disables transport");
-            }
-            const auto token=publishTestRoom(c,account,"Mix A");
-            {
-                ShareStreamProcessor previous;check(previous.participantToken()==token && previous.desktopUserName()=="Producer","plug-in uses desktop identity");previous.setConfiguration(c);previous.prepareToPlay(48000,128);
-                setGain(previous,"listenMonitorDb",-6);check(previous.start(),"connect before quitting DAW");
-                previous.releaseResources(); // DAW teardown is not an explicit Disconnect.
-            }
-            {
-                ShareStreamProcessor next;
-                check(next.configuration().code==c.code && next.configuration().role==Role::receive,"fresh native instance restores its room and role without DAW state");
-                check(next.statistics().waitingForAudio,"fresh native instance restores music connection intent");
-                next.prepareToPlay(48000,128);
-                receive(sender,next,48000,128,juce::Decibels::decibelsToGain(-6.0f));next.stop();
-            }
-            ShareStreamProcessor stopped;stopped.prepareToPlay(48000,128);
-            check(!stopped.statistics().running,"explicit Disconnect survives a fresh native instance");
-            check(stopped.start(),"begin streaming in the app-selected room");
-            auto moved=c;moved.code=newRoomCode();
-            const auto movedToken=publishTestRoom(moved,account,"Mix B");
-            auto waitFor=[&](auto predicate) {
-                for(int i=0;i<150 && !predicate();++i){juce::Thread::sleep(10);juce::Timer::callPendingTimersSynchronously();}
-                check(predicate(),"processor observes app selection with its editor closed");
+            const auto participant=publishTestRoom(c,account,"Mix A");
+            ShareStreamProcessor plugin;
+            plugin.prepareToPlay(48000,128);
+            juce::AudioBuffer<float> audio(2,128);juce::MidiBuffer midi;
+            auto process=[&](bool bypass) {
+                for(int i=0;i<128;++i){audio.setSample(0,i,.125f);audio.setSample(1,i,-.25f);}
+                if(bypass)plugin.processBlockBypassed(audio,midi);else plugin.processBlock(audio,midi);
+                check(audio.getSample(0,127)==.125f && audio.getSample(1,127)==-.25f,"sender preserves local stereo");
             };
-            waitFor([&]{return stopped.configuration().code==moved.code;});
-            check(stopped.statistics().running && stopped.participantToken()==movedToken,"active music moves with the app selection");
-            juce::XmlElement legacy("ShareStream");
-            legacy.setAttribute("room",c.code);legacy.setAttribute("server","invalid.test");legacy.setAttribute("port",42);legacy.setAttribute("connected",true);
+            auto advance=[&](auto predicate,bool feed,bool bypass=false) {
+                for(int i=0;i<500 && !predicate();++i){
+                    if(feed)process(bypass);
+                    juce::Thread::sleep(5);juce::Timer::callPendingTimersSynchronously();
+                }
+                check(predicate(),"automatic sender reaches expected state");
+            };
+            process(false);check(!plugin.statistics().running,"persisted room cannot authorize a closed app");
+            {
+                std::unique_ptr<juce::AudioProcessorEditor> ui(plugin.createEditor());
+                for(auto id:{"account-menu","room-picker","send-role","listen-role","music-connect","local-monitor"}){
+                    auto* item=control(*ui,id);check(!item || !item->isVisible(),"sender has no manual transport or monitor controls");
+                }
+            }
+            desktopPulse();
+            advance([&]{return plugin.statistics().relay;},true);
+            check(plugin.participantToken()==participant && plugin.configuration().role==Role::send,"automatic sender uses app identity");
+            juce::XmlElement legacy("ShareStream");legacy.setAttribute("server","invalid.test");legacy.setAttribute("room",newRoomCode());
+            legacy.setAttribute("role",2);legacy.setAttribute("connected",false);legacy.setAttribute("sendMonitorDb",-60);
             juce::MemoryBlock state;juce::AudioProcessor::copyXmlToBinary(legacy,state);
-            stopped.setStateInformation(state.getData(),static_cast<int>(state.getSize()));
-            check(stopped.configuration().code==moved.code && stopped.configuration().port==moved.port,"legacy project cannot override the desktop route");
-            const auto other=signInTestAccount("Listener");
-            const auto otherToken=publishTestRoom(moved,other,"Mix B");
-            waitFor([&]{return stopped.participantToken()==otherToken;});
-            check(!stopped.statistics().running && stopped.desktopUserName()=="Listener","account switch stops transmission even in same room");
-            check(stopped.start(),"new account can explicitly connect");
-            AccountStore::remove(other);
-            waitFor([&]{return stopped.participantToken().isEmpty();});
-            check(!stopped.statistics().running && !stopped.start(),"logout closes the transport and prevents reconnect");
-            stopped.setStateInformation(state.getData(),static_cast<int>(state.getSize()));
-            check(!stopped.statistics().running && stopped.configuration().code.empty(),"old project cannot reconnect a signed-out user");
-            std::cout<<"PASS: persisted room, Listen, music intent and monitor gain across native instances\n";return 0;
+            plugin.setStateInformation(state.getData(),static_cast<int>(state.getSize()));process(false);
+            check(plugin.configuration().code==c.code && plugin.configuration().role==Role::send && plugin.statistics().running,"legacy projects cannot override automatic sending");
+            c.code=newRoomCode();const auto next=publishTestRoom(c,account,"Mix B");desktopPulse();
+            advance([&]{return plugin.participantToken()==next && plugin.statistics().relay;},true);
+            advance([&]{return !plugin.statistics().running;},true,true);
+            advance([&]{return plugin.statistics().relay;},true);
+            advance([&]{return !plugin.statistics().running;},false);
+            desktopPulse();advance([&]{return plugin.statistics().relay;},true);
+            plugin.releaseResources();check(!plugin.statistics().running,"DAW deactivation stops transport");
+            plugin.prepareToPlay(48000,128);advance([&]{return plugin.statistics().relay;},true);
+            testDesktopLease().replaceWithText("0");
+            advance([&]{return !plugin.statistics().running && !plugin.desktopOnline();},true);
+            desktopPulse();advance([&]{return plugin.statistics().relay;},true);
+            testDesktopLease().setLastModificationTime(juce::Time::getCurrentTime()-juce::RelativeTime::seconds(10));
+            advance([&]{return !plugin.statistics().running && !plugin.desktopOnline();},true);
+            desktopPulse();const auto other=signInTestAccount("Engineer");
+            advance([&]{return !plugin.statistics().running && plugin.desktopUserName()=="Engineer";},true);
+            publishTestRoom(c,other,"Mix B");advance([&]{return plugin.statistics().relay;},true);
+            AccountStore::remove(other);advance([&]{return !plugin.statistics().running && plugin.participantToken().isEmpty();},true);
+            std::cout<<"PASS: automatic DAW sender, desktop lifetime, routing, bypass, project recall and account changes\n";return 0;
+        }
+        if(argc==3 && std::string(argv[1])=="--watch-desktop-exit") {
+            ShareStreamProcessor plugin;
+            // The Electron fixture supplies a private loopback room for this probe.
+            check(plugin.desktopOnline() && plugin.configuration().host=="127.0.0.1","live Chat publishes its selected loopback room");
+            plugin.prepareToPlay(48000,128);
+            juce::AudioBuffer<float> audio(2,128);juce::MidiBuffer midi;audio.clear();
+            const juce::File ready(argv[2]);bool streamed=false;
+            for(int n=0;n<4000;++n) {
+                plugin.processBlock(audio,midi);
+                if(!streamed && plugin.statistics().running) {
+                    check(ready.replaceWithText("streaming"),"notify Electron test when DAW transmission starts");
+                    streamed=true;
+                }
+                if(streamed && !plugin.desktopOnline() && !plugin.statistics().running)return 0;
+                juce::Thread::sleep(5);
+            }
+            throw std::runtime_error("DAW sender did not follow the lifetime of Chat");
         }
         if(argc==3 && std::string(argv[1])=="--watch-account") {
             ShareStreamProcessor plugin;
@@ -431,8 +446,7 @@ int main(int argc,char** argv) {
         {
             ScopedDesktopStore tempStore;
             Connection c;c.host="127.0.0.1";c.port=relay.port;c.code=newRoomCode();c.jitterMs=10;
-            publishTestRoom(c,signInTestAccount("Engineer"),"Live mix");
-            ShareStreamProcessor processor;
+            ShareStreamProcessor processor(ShareStreamProcessor::Routing::receiver);
             check(std::isinf(processor.getTailLengthSeconds()),"network source must not advertise a zero tail");
             auto layout=processor.getBusesLayout();
             layout.inputBuses.set(0,juce::AudioChannelSet::disabled());
@@ -460,7 +474,7 @@ int main(int argc,char** argv) {
             check(!processor.statistics().running,"a saved Disconnect remains disconnected after restore");
             check(processor.start(),"start before saving connected state");
             processor.getStateInformation(saved);
-            ShareStreamProcessor resumed;
+            ShareStreamProcessor resumed(ShareStreamProcessor::Routing::receiver);
             resumed.setStateInformation(saved.getData(),static_cast<int>(saved.getSize()));
             resumed.prepareToPlay(48000,128);
             receive(sender,resumed,48000,128,juce::Decibels::decibelsToGain(-6.0f));
@@ -476,7 +490,7 @@ int main(int argc,char** argv) {
             juce::ChildProcess host;
             check(host.start(juce::StringArray{argv[1],argv[2],"--network",juce::String(relay.port)}),"start actual VST3 host probe");
             check(host.waitForProcessToFinish(30000),"VST3 host probe finishes");
-            std::cout<<host.readAllProcessOutput();check(host.getExitCode()==0,"actual plug-in host receives audio");
+            std::cout<<host.readAllProcessOutput();check(host.getExitCode()==0,"actual DAW insert streams audio automatically");
         }
         std::cout<<"PASS: processor layouts, connection lifecycle, sample-rate change, disconnect and restore\n";
     } catch(const std::exception& error) {std::cerr<<"FAIL: "<<error.what()<<'\n';return 1;}

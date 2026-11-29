@@ -68,10 +68,7 @@ export function DesktopApp() {
 function DesktopWorkspace({ model }: { model: DesktopModel }) {
   const [failure, setFailure] = useState("");
   const [switching, setSwitching] = useState(false);
-  const selected =
-    model.rooms.find((r) => r.code === model.musicRoomCode) ||
-    model.rooms.find((r) => r.code === model.launch?.code) ||
-    model.rooms[0];
+  const selected = model.rooms.find((r) => r.code === model.musicRoomCode);
   const launch = model.launch;
   const invite = useMemo(
     () =>

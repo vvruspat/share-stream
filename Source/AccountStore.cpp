@@ -2,7 +2,10 @@
 #include "Protocol.h"
 #include <filesystem>
 #include <chrono>
-#if !JUCE_WINDOWS
+#if JUCE_WINDOWS
+ #include <windows.h>
+#else
+ #include <signal.h>
  #include <cerrno>
  #include <fcntl.h>
  #include <sys/file.h>
@@ -67,6 +70,26 @@ bool AccountStore::enabled() {
 juce::File AccountStore::file() {
     const auto override=juce::SystemStats::getEnvironmentVariable("SHARE_STREAM_ACCOUNT_FILE",{});
     return override.isNotEmpty()?juce::File(override):juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("Share Stream/accounts.json");
+}
+bool AccountStore::desktopRunning() {
+    if(!enabled())return false;
+    const auto account=file();
+    const auto lease=account.getSiblingFile(account.getFileName()+".desktop");
+    if(lease.getSize()<1 || lease.getSize()>12)return false;
+    const auto age=juce::Time::currentTimeMillis()-lease.getLastModificationTime().toMilliseconds();
+    if(age<0 || age>4000)return false;
+    const auto contents=lease.loadFileAsString();
+    const auto pid=contents.getLargeIntValue();
+    if(!contents.containsOnly("0123456789") || pid<=0 || pid>0x7fffffff)return false;
+#if JUCE_WINDOWS
+    const auto process=OpenProcess(SYNCHRONIZE,FALSE,static_cast<DWORD>(pid));
+    if(!process)return false;
+    const bool alive=WaitForSingleObject(process,0)==WAIT_TIMEOUT;
+    CloseHandle(process);
+    return alive;
+#else
+    return ::kill(static_cast<pid_t>(pid),0)==0;
+#endif
 }
 juce::var AccountStore::read() {
     const auto target=file();
