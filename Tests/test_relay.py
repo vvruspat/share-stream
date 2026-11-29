@@ -26,10 +26,10 @@ class RelayTests(unittest.TestCase):
     def wire(self, kind, role=1, peer=b"a"*16, room=None, body=bytes(16), sequence=1):
         return relay.HEADER.pack(b"SST1", kind, role, 0, room or self.room, peer, sequence)+body
 
-    def join(self, address, role=1, peer=b"a"*16, room=None, group=False):
+    def join(self, address, role=1, peer=b"a"*16, room=None, group=False, multi=False, target=None):
         self.server.datagram_received(self.wire(relay.HELLO, role, peer, room), address)
         cookie = self.server.transport.sent[-1][0][48:]
-        self.server.datagram_received(self.wire(relay.JOIN, role, peer, room, cookie, sequence=relay.GROUP_VERSION if group else 1), address)
+        self.server.datagram_received(self.wire(relay.JOIN, role, peer, room, cookie + (target or b""), sequence=relay.MULTI_VERSION if multi else relay.GROUP_VERSION if group else 1), address)
         return next(data for data, _ in reversed(self.server.transport.sent)
                     if relay.HEADER.unpack_from(data)[1] == relay.READY)
 
@@ -148,6 +148,44 @@ class RelayTests(unittest.TestCase):
         bad=self.wire(relay.AUDIO,peer=b"?"*16,body=bytes(relay.AUDIO_SIZE-48))
         self.server.datagram_received(self.wire(relay.FORWARD,body=identity+bad),sender)
         self.assertEqual(len(self.server.transport.sent),before)
+
+    def test_selects_independent_sources_for_audio_introductions_and_capabilities(self):
+        addr = lambda i: ("127.0.0.1", i)
+        a, b, x, y = (c * 16 for c in (b"a", b"b", b"x", b"y"))
+        self.join(addr(1), peer=a, multi=True)
+        self.join(addr(2), peer=b, multi=True)
+        self.join(addr(3), role=2, peer=x, multi=True, target=a)
+        at = len(self.server.transport.sent)
+        self.join(addr(4), role=2, peer=y, multi=True, target=b)
+        introduced = [(data[54:70], address) for data, address in self.server.transport.sent[at:]
+                      if relay.HEADER.unpack_from(data)[1] == relay.ENDPOINT]
+        self.assertCountEqual(introduced, [(b, addr(4)), (y, addr(2))])
+        for kind, size in ((relay.AUDIO, relay.AUDIO_SIZE), (relay.ENCODED_AUDIO, 192), (relay.CAPABILITIES, 104)):
+            for sender, endpoint, expected in ((a, 1, 3), (b, 2, 4)):
+                packet = self.wire(kind, peer=sender, body=bytes(size-48))
+                at = len(self.server.transport.sent)
+                self.server.datagram_received(packet, addr(endpoint))
+                self.assertEqual(self.server.transport.sent[at:], [(packet, addr(expected))])
+        packet = self.wire(relay.AUDIO, peer=a, body=bytes(relay.AUDIO_SIZE-48))
+        at = len(self.server.transport.sent)
+        self.server.datagram_received(self.wire(relay.FORWARD, peer=a, body=y+packet), addr(1))
+        self.assertEqual(len(self.server.transport.sent), at)
+        caps = self.wire(relay.CAPABILITIES, role=2, peer=x, body=bytes(56))
+        self.server.datagram_received(caps, addr(3))
+        self.assertEqual(self.server.transport.sent[at:], [(caps, addr(1))])
+
+    def test_legacy_listener_stays_with_first_sender_and_new_chat_can_select_legacy(self):
+        first, old, wildcard, legacy = (bytes([i])*16 for i in range(1,5))
+        addr = lambda i: ("127.0.0.1", i)
+        self.join(addr(1), peer=first, multi=True)
+        self.join(addr(3), role=2, peer=wildcard, group=True)
+        self.join(addr(2), peer=old, group=True)
+        self.join(addr(4), role=2, peer=legacy, multi=True, target=relay.LEGACY_SENDER)
+        for identity, sender, listener in ((first, 1, 3), (old, 2, 4)):
+            packet = self.wire(relay.AUDIO, peer=identity, body=bytes(relay.AUDIO_SIZE-48))
+            at = len(self.server.transport.sent)
+            self.server.datagram_received(packet, addr(sender))
+            self.assertEqual(self.server.transport.sent[at:], [(packet, addr(listener))])
 
     def test_legacy_sender_requires_update_before_accepting_more_than_one_listener(self):
         self.join(("127.0.0.1",1))

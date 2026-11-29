@@ -15,6 +15,13 @@ int receiveDesktopMusic(std::istream& input, std::ostream& output) {
     config.host = route["host"].toString().toStdString();
     config.port = static_cast<int>(route["port"]);
     config.role = Role::receive;
+    if (route.hasProperty("sender")) {
+        const auto sender = route["sender"].toString();
+        if (sender.length() != 32 || !sender.containsOnly("0123456789abcdef")) return 1;
+        Id id {};
+        for (int i = 0; i < 16; ++i) id[i] = static_cast<uint8_t>(sender.substring(2*i, 2*i+2).getHexValue32());
+        config.selectedSender = id;
+    }
     if (!parseRoom(config.code) || config.host.empty() || config.port < 1 || config.port > 65535) return 1;
     constexpr int frames = 480;
     StreamEngine engine;

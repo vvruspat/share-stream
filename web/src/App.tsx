@@ -1,4 +1,4 @@
-import { participantMusicLabel } from "../shared/presence.js";
+import { hasDawStream, participantMusicLabel } from "../shared/presence.js";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import {
   ArrowUpTrayIcon,
@@ -18,6 +18,7 @@ import {
   TooltipProvider,
   type SelectOption,
 } from "./components/ui/index.js";
+import { ParticipantMusic } from "./desktop/ParticipantMusic.js";
 import { ScreenStage, RoomVoices } from "./components/Media.js";
 import { useCall } from "./call/useCall.js";
 import { useParticipants } from "./call/useParticipants.js";
@@ -251,8 +252,9 @@ export function Session({
     window.shareStreamDesktop?.publish("participants", {
       people: roster.participants,
       self: roster.id,
+      roomCode: invite?.code,
     });
-  }, [roster.participants, roster.id]);
+  }, [roster.participants, roster.id, invite?.code]);
   useEffect(
     () =>
       window.shareStreamDesktop?.onCommand((command, value) => {
@@ -372,6 +374,17 @@ export function Session({
                         ? "Mic on"
                         : "Mic off"}
                 </span>
+              )}
+              {desktop && invite && hasDawStream(p) && (
+                <ParticipantMusic
+                  key={invite.code + p.id}
+                  account={desktopAccount!}
+                  code={invite.code}
+                  person={p}
+                  self={self}
+                  output={output}
+                  playback
+                />
               )}
             </li>
           );

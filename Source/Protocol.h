@@ -17,6 +17,7 @@ enum class Kind : uint8_t { hello = 1, cookie = 2, join = 3, ready = 4, audio = 
 enum class AudioQuality : uint8_t { float32 = 0, pcm24 = 1, opus320 = 2 };
 constexpr uint8_t supportedQualities = 7;
 constexpr uint64_t groupVersion = 0x53534738;
+constexpr uint64_t multiSenderVersion = 0x53534d31;
 constexpr int maxParticipants = 8;
 constexpr bool validQuality(int value) { return value>=0 && value<=2; }
 const char* qualityName(AudioQuality);

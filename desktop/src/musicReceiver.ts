@@ -20,6 +20,7 @@ export class MusicReceiver {
   constructor(
     binary: string,
     readonly route: MusicRoute,
+    readonly sender?: string,
   ) {
     this.child = spawn(binary, ["--listen"], { stdio: ["pipe", "pipe", "ignore"] });
     this.child.stdout.on("data", (data: Buffer) => {
@@ -44,7 +45,12 @@ export class MusicReceiver {
     this.child.once("close", () => this.stop());
     this.child.stdin.on("error", () => this.stop());
     this.child.stdin.end(
-      JSON.stringify({ code: route.code, host: route.host, port: route.port }) + "\n",
+      JSON.stringify({
+        code: route.code,
+        host: route.host,
+        port: route.port,
+        sender: sender ?? "0".repeat(32),
+      }) + "\n",
     );
   }
 

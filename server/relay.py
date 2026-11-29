@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Share Stream v1: bounded group UDP introduction/relay; no audio decryption keys."""
+from __future__ import annotations
+
 import argparse
 import asyncio
 import hashlib
@@ -17,6 +19,8 @@ HELLO, COOKIE, JOIN, READY, AUDIO, PING, PONG, LEAVE = range(1, 9)
 ENDPOINT = 9
 ENCODED_AUDIO, CAPABILITIES, FORWARD = 12, 13, 14
 GROUP_VERSION = 0x53534738
+MULTI_VERSION = 0x53534d31
+LEGACY_SENDER = bytes(16)
 MAX_PARTICIPANTS = 8
 
 
@@ -30,6 +34,8 @@ class Peer:
     budget_at: float
     group: bool = False
     budget: float = 700
+    multi: bool = False
+    target: bytes | None = None
 
 
 class Relay(asyncio.DatagramProtocol):
@@ -68,25 +74,32 @@ class Relay(asyncio.DatagramProtocol):
             if now - peer.seen > 4:
                 self.remove(peer)
 
+    @staticmethod
+    def subscribed(sender, listener, default):
+        if listener.target == LEGACY_SENDER:
+            return not sender.multi
+        if listener.target is None:
+            return sender is default
+        return listener.target == sender.identity
+
+    def partners(self, peer, peers):
+        default = next((p for p in peers if p.role == 1), None)
+        if peer.role == 2:
+            return [p for p in peers if p.role == 1 and self.subscribed(p, peer, default)]
+        return [p for p in peers if p.role == 2 and self.subscribed(peer, p, default)]
+
     def reply(self, header, kind, address, status=0):
         _, _, role, _, room, identity, sequence = header
-        partner = sum(p.role != role for p in self.rooms.get(room, {}).values())
+        peers = self.rooms.get(room, {})
+        owner = peers.get(identity)
+        partners = self.partners(owner, peers.values()) if owner and not status else []
         data = HEADER.pack(b"SST1", kind, role, 0, room, identity, sequence)
-        self.transport.sendto(data + bytes([status, partner, 1]) + bytes(13), address)
-        if status == 0 and partner:
-            self.introduce(room)
-
-    def introduce(self, room):
-        peers = list(self.rooms.get(room, {}).values())
-        senders = [p for p in peers if p.role == 1]
-        if not senders:
-            return
-        sender = senders[0]
-        for listener in (p for p in peers if p.role == 2):
-            for owner, partner in ((sender, listener), (listener, sender)):
-                header = HEADER.pack(b"SST1", ENDPOINT, owner.role, 0, room, owner.identity, 0)
-                endpoint = socket.inet_aton(partner.address[0]) + struct.pack("!H", partner.address[1])
-                self.transport.sendto(header+endpoint+partner.identity+bytes(10), owner.address)
+        self.transport.sendto(data + bytes([status, len(partners), 1]) + bytes(13), address)
+        for partner in partners:
+            for a, b in ((owner, partner), (partner, owner)):
+                header = HEADER.pack(b"SST1", ENDPOINT, a.role, 0, room, a.identity, 0)
+                endpoint = socket.inet_aton(b.address[0]) + struct.pack("!H", b.address[1])
+                self.transport.sendto(header + endpoint + b.identity + bytes(10), a.address)
 
     def datagram_received(self, data, address):
         if len(data) < CONTROL_SIZE or len(data) > 1264:
@@ -101,7 +114,8 @@ class Relay(asyncio.DatagramProtocol):
         magic, kind, role, reserved, room, identity, _ = header
         if magic != b"SST1" or role not in (1, 2) or reserved or kind not in (*range(1, 9), ENCODED_AUDIO, CAPABILITIES, FORWARD):
             return
-        if not ((kind == AUDIO and len(data) == AUDIO_SIZE)
+        if not ((kind == JOIN and role == 2 and header[6] == MULTI_VERSION and len(data) == 80)
+                or (kind == AUDIO and len(data) == AUDIO_SIZE)
                 or (kind == ENCODED_AUDIO and 93 <= len(data) <= 1200)
                 or (kind == CAPABILITIES and len(data) == 104)
                 or (kind == FORWARD and 157 <= len(data) <= 1264)
@@ -110,36 +124,45 @@ class Relay(asyncio.DatagramProtocol):
         self.cleanup(now)
         if kind == HELLO:
             token = self.cookie(address, role, room, identity, int(time.time()//60))
-            self.transport.sendto(HEADER.pack(b"SST1", COOKIE, role, 0, room, identity, 0)+token, address)
+            self.transport.sendto(HEADER.pack(b"SST1", COOKIE, role, 0, room, identity, MULTI_VERSION)+token, address)
             return
         if kind == JOIN:
             minute = int(time.time()//60)
-            if not any(hmac.compare_digest(data[48:], self.cookie(address, role, room, identity, m))
+            if not any(hmac.compare_digest(data[48:64], self.cookie(address, role, room, identity, m))
                        for m in (minute, minute-1)):
                 return
             peers = self.rooms.get(room, {})
             occupant = peers.get(identity)
-            same_role = [p for p in peers.values() if p.role == role and p is not occupant]
-            if (occupant and (occupant.address != address or occupant.role != role)) or (role == 1 and same_role):
+            multi = header[6] == MULTI_VERSION
+            group = multi or header[6] == GROUP_VERSION
+            target = data[64:] if len(data) == 80 else None
+            if occupant and (occupant.address != address or occupant.role != role or occupant.target != target):
                 self.reply(header, READY, address, 2)
                 return
-            group = header[6] == GROUP_VERSION
-            sender = next((p for p in peers.values() if p.role == 1), None)
-            listeners = [p for p in peers.values() if p.role == 2]
-            if not occupant and ((role == 2 and listeners and sender and not sender.group)
-                                 or (role == 1 and len(listeners) > 1 and not group)):
-                self.reply(header, READY, address, 4)
-                return
-            if not occupant and (len(peers) >= MAX_PARTICIPANTS or (role == 2 and len(listeners) >= MAX_PARTICIPANTS-1)):
-                self.reply(header, READY, address, 3)
-                return
+            if not occupant:
+                others = list(peers.values())
+                senders = [p for p in others if p.role == 1]
+                if role == 1 and not multi and any(not p.multi for p in senders):
+                    self.reply(header, READY, address, 2)
+                    return
+                peer = Peer(address, room, identity, role, now, now, group=group, multi=multi, target=target)
+                all_peers = [*others, peer]
+                # Up to eight senders, each with seven independent subscriptions.
+                if (len(senders) + (role == 1) > MAX_PARTICIPANTS or
+                    sum(p.role == 2 and p.target == target for p in all_peers) > MAX_PARTICIPANTS - 1 or
+                    len(all_peers) > MAX_PARTICIPANTS * MAX_PARTICIPANTS or
+                    any(len(self.partners(p, all_peers)) >= MAX_PARTICIPANTS for p in all_peers if p.role == 1)):
+                    self.reply(header, READY, address, 3)
+                    return
+                if any(not p.group and len(self.partners(p, all_peers)) > 1 for p in all_peers if p.role == 1):
+                    self.reply(header, READY, address, 4)
+                    return
             if room not in self.rooms and len(self.rooms) >= self.max_rooms:
                 self.reply(header, READY, address, 3)
                 return
             if occupant:
                 occupant.seen = now
             else:
-                peer = Peer(address, room, identity, role, now, now, group=group)
                 self.rooms.setdefault(room, {})[identity] = peer
                 self.peers[(room, identity)] = peer
             self.reply(header, READY, address)
@@ -159,13 +182,15 @@ class Relay(asyncio.DatagramProtocol):
         elif kind == LEAVE:
             self.remove(peer)
         elif kind == CAPABILITIES:
-            for partner in self.rooms[room].values():
-                if partner.role != role:
-                    self.transport.sendto(data, partner.address)
+            for partner in self.partners(peer, self.rooms[room].values()):
+                self.transport.sendto(data, partner.address)
         elif kind == FORWARD and role == 1 and peer.group:
             target = self.rooms[room].get(data[48:64])
             payload = data[64:]
             if not target or target.role != 2 or len(payload) < 48:
+                return
+            default = next((p for p in self.rooms[room].values() if p.role == 1), None) if target.target is None else None
+            if not self.subscribed(peer, target, default):
                 return
             inner = HEADER.unpack_from(payload)
             if inner[:6] != (b"SST1", inner[1], 1, 0, room, identity):
@@ -175,9 +200,8 @@ class Relay(asyncio.DatagramProtocol):
                 return
             self.transport.sendto(payload, target.address)
         elif kind in (AUDIO, ENCODED_AUDIO) and role == 1:
-            for partner in self.rooms[room].values():
-                if partner.role == 2:
-                    self.transport.sendto(data, partner.address)
+            for partner in self.partners(peer, self.rooms[room].values()):
+                self.transport.sendto(data, partner.address)
 
 
 async def main(host, port, max_rooms):

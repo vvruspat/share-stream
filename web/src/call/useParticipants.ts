@@ -3,6 +3,8 @@ import { randomId, roomKeys } from "./crypto.js";
 import { invitationParameters } from "./invitation.js";
 import type { Participant, PresenceUpdate } from "../../shared/presence.js";
 
+const emptyRoster: Participant[] = [];
+
 export function participantToken(room: string | null): string {
   const supplied = room ? invitationParameters(location.hash).get("participant") : null;
   const key = `sharestream:participant:${room}`;
@@ -46,7 +48,7 @@ export function useParticipants(
   mic: boolean,
   speaking: boolean,
 ) {
-  const [participants, setParticipants] = useState<Participant[]>([]);
+  const [roster, setRoster] = useState<{ code: string; people: Participant[] } | null>(null);
   const [id, setId] = useState("");
   const [unavailable, setUnavailable] = useState(false);
   const pendingName = useRef<string | undefined>(undefined);
@@ -71,13 +73,14 @@ export function useParticipants(
     };
   }, [token]);
   useEffect(() => {
-    setParticipants([]);
+    setRoster(null);
     setUnavailable(false);
     if (!code || !active) return;
     let disposed = false;
     let timer: ReturnType<typeof setTimeout>;
     const abort = new AbortController();
     let room = "";
+    let lastUpdate = 0;
     const update = async () => {
       try {
         room ||= (await roomKeys(code)).room;
@@ -104,14 +107,15 @@ export function useParticipants(
           ? { participants: await window.shareStreamDesktop.updatePresence(payload) }
           : ((await response!.json()) as { participants: Participant[] });
         if (!disposed) {
-          setParticipants(data.participants);
+          lastUpdate = Date.now();
+          setRoster({ code, people: data.participants });
           setUnavailable(false);
           if (pendingName.current === name) pendingName.current = undefined;
         }
       } catch {
         if (!disposed) {
           setUnavailable(true);
-          setParticipants([]);
+          if (Date.now() - lastUpdate > 8000) setRoster(null);
         }
       } finally {
         if (!disposed) timer = setTimeout(() => void update(), 1000);
@@ -140,5 +144,10 @@ export function useParticipants(
       window.removeEventListener("pagehide", leave);
     };
   }, [code, token, active]);
-  return { participants, id, rename, unavailable };
+  return {
+    participants: active && roster && roster.code === code ? roster.people : emptyRoster,
+    id,
+    rename,
+    unavailable,
+  };
 }

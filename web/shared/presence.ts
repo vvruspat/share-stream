@@ -21,6 +21,9 @@ export interface Participant {
   name: string;
   music: MusicState;
   musicDetail?: MusicDetail;
+  streamId?: string;
+  daw?: string;
+  musicPeak?: number;
   browser: boolean;
   mic: boolean;
   speaking: boolean;
@@ -32,7 +35,20 @@ export interface PresenceUpdate {
   connected: boolean;
   music?: MusicState;
   musicDetail?: MusicDetail;
+  streamId?: string;
+  daw?: string;
+  musicPeak?: number;
   mic?: boolean;
   speaking?: boolean;
   name?: string;
+}
+
+export function hasDawStream(p: Participant) {
+  return (
+    !!p.streamId ||
+    p.music === "sending" ||
+    (p.music === "connecting" && !p.musicDetail) ||
+    p.musicDetail === "waiting-for-listeners" ||
+    p.musicDetail === "waiting-for-audio"
+  );
 }

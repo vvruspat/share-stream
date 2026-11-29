@@ -138,7 +138,7 @@ test(
         )
         .toBe(true);
       await invite.getByRole("button", { name: "Close", exact: true }).click();
-      await require("./roomMusic.cjs")(main, root, nativeBuild, expect, env);
+      await require("./roomMusic.cjs")(application, main, root, nativeBuild, expect, env);
       const accountAgain = application.waitForEvent("window");
       await main.getByRole("button", { name: "desktop_test", exact: true }).click();
       const signing = await accountAgain;
@@ -347,6 +347,49 @@ test(
       await expect
         .poll(() => b.main.locator("#remote-screen").evaluate((video) => video.videoWidth))
         .toBeGreaterThan(0);
+      await b.application.evaluate(({ BrowserWindow }) => {
+        const window = BrowserWindow.getAllWindows()[0];
+        window.show();
+        window.focus();
+      });
+      await b.main.getByRole("button", { name: "Enter full screen" }).click();
+      await expect
+        .poll(() =>
+          b.main.evaluate(() => Boolean(document.querySelector(".stage.desktop-fullscreen"))),
+        )
+        .toBe(true);
+      await expect
+        .poll(() =>
+          b.application.evaluate(({ BrowserWindow }) => {
+            const w = BrowserWindow.getAllWindows()[0];
+            return process.platform === "darwin" ? w.isSimpleFullScreen() : w.isFullScreen();
+          }),
+        )
+        .toBe(true);
+      await expect
+        .poll(() =>
+          b.main.locator(".stage").evaluate((el) => {
+            const box = el.getBoundingClientRect();
+            return (
+              box.x === 0 &&
+              box.y === 0 &&
+              Math.abs(box.width - innerWidth) < 2 &&
+              Math.abs(box.height - innerHeight) < 2
+            );
+          }),
+        )
+        .toBe(true);
+      await b.main.getByRole("button", { name: "Exit full screen" }).click();
+      await expect
+        .poll(() => b.main.evaluate(() => !document.querySelector(".stage.desktop-fullscreen")))
+        .toBe(true);
+      await b.main.locator("#remote-screen").dblclick();
+      await expect(b.main.getByRole("button", { name: "Exit full screen" })).toBeVisible();
+      await b.main.keyboard.press("Escape");
+      await expect
+        .poll(() => b.main.evaluate(() => !document.querySelector(".stage.desktop-fullscreen")))
+        .toBe(true);
+      await b.application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].hide());
       await a.main
         .getByRole("textbox", { name: "Message", exact: true })
         .fill("Bring the vocal up a little.");
