@@ -350,7 +350,7 @@ export function createService({
     // Only built frontend assets are public. Source, configuration, credentials,
     // and arbitrary filesystem paths never fall through to the SPA document.
     const path = req.url?.split("?")[0] || "/";
-    const isAsset = /^\/assets\/[A-Za-z0-9_.-]+\.(js|css|svg|png|woff2?)$/.test(path);
+    const isAsset = /^\/assets\/[A-Za-z0-9_.-]+\.(js|css|svg|woff2?)$/.test(path);
     if (path !== "/" && path !== "/connect" && !isAsset) {
       res.writeHead(404, headers).end("Not found");
       return;
@@ -362,11 +362,9 @@ export function createService({
         ? "text/css"
         : filename.endsWith(".svg")
           ? "image/svg+xml"
-          : filename.endsWith(".png")
-            ? "image/png"
-            : filename.endsWith(".woff2")
-              ? "font/woff2"
-              : "text/html; charset=utf-8";
+          : filename.endsWith(".woff2")
+            ? "font/woff2"
+            : "text/html; charset=utf-8";
     try {
       const data = await readFile(join(clientDir, filename));
       res.writeHead(200, {

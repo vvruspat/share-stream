@@ -88,7 +88,7 @@ ShareStreamEditor::ShareStreamEditor(ShareStreamProcessor& p) : AudioProcessorEd
     theme.setColour(juce::TextButton::textColourOffId,text);theme.setColour(juce::TextButton::textColourOnId,text);
     theme.setColour(juce::ComboBox::backgroundColourId,panel);theme.setColour(juce::ComboBox::textColourId,text);theme.setColour(juce::ComboBox::outlineColourId,border);
     theme.setColour(juce::PopupMenu::backgroundColourId,panel);theme.setColour(juce::PopupMenu::textColourId,text);
-    brand=juce::Drawable::createFromImageData(ShareStreamBrand::icon_png,ShareStreamBrand::icon_pngSize);
+    brand=juce::Drawable::createFromImageData(ShareStreamBrand::icon_svg,ShareStreamBrand::icon_svgSize);
     setLookAndFeel(&theme);
     addAndMakeVisible(viewport);viewport.setViewedComponent(&content,false);viewport.setScrollBarsShown(true,false);
     content.draw=[this](juce::Graphics& g){paintContent(g);};

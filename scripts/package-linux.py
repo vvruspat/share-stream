@@ -26,9 +26,9 @@ def package(kind):
                        'Comment=Listen to your partner’s music stream\n'
                        'Exec="/opt/share-stream/Share Stream"\nIcon=share-stream\n'
                        'Terminal=false\nCategories=AudioVideo;Audio;\n')
-    icon = staging/'usr/share/icons/hicolor/1024x1024/apps/share-stream.png'
+    icon = staging/'usr/share/icons/hicolor/scalable/apps/share-stream.svg'
     icon.parent.mkdir(parents=True)
-    shutil.copy2(ROOT/'packaging/share-stream.png', icon)
+    shutil.copy2(ROOT/'web/src/icon.svg', icon)
     docs = staging/'usr/share/doc/share-stream'
     docs.mkdir(parents=True)
     for name in ['README.md', 'THIRD_PARTY.md']:
@@ -70,7 +70,7 @@ cp -a "{staging}/." "%{{buildroot}}/"
 /opt/share-stream/
 "/usr/lib/vst3/Share Stream.vst3/"
 /usr/share/applications/share-stream.desktop
-/usr/share/icons/hicolor/1024x1024/apps/share-stream.png
+/usr/share/icons/hicolor/scalable/apps/share-stream.svg
 /usr/share/doc/share-stream/
 ''')
         subprocess.run(['rpmbuild', '-bb', '--define', f'_topdir {work}/rpm', str(spec)], check=True)

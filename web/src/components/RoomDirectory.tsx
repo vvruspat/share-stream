@@ -1,4 +1,4 @@
-import brandIcon from "../icon.png";
+import brandIcon from "../icon.svg";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ChevronDownIcon,

@@ -1,4 +1,4 @@
-import brandIcon from "../icon.png";
+import brandIcon from "../icon.svg";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   BellIcon,
