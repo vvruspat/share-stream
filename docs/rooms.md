@@ -5,7 +5,7 @@ account. Usernames use 3–32 ASCII letters, numbers, dots, underscores or hyphe
 passwords accept **any 3–128 characters**, including spaces and Unicode. Passwords
 are never saved on clients. Sign in and select a room in Chat for messages, voice, screen sharing and DAW music. Running plug-ins follow the selection even when their editors are closed. Multiple accounts can be stored.
 
-**Open Share Stream Chat** brings the desktop workspace forward. VST3 and AU use the participant identity for the selected room. Choose **Listen to mix** in Chat to hear DAW music from that room.
+**Open Share Stream Chat** brings the desktop workspace forward. VST3 and AU use the participant identity for the selected room. In **Participants**, use **Unmute** under a musician’s name to hear their DAW. Each sender has an independent meter, mute and gain.
 Create/join/rename/invite, accounts, participants and audio settings open separate
 app windows. The desktop workflow requires macOS 13+.
 
@@ -25,8 +25,8 @@ editor keeps it active. The receiver remembers its previous connection and monit
 level. Microphone and screen capture start only with a user action.
 
 Up to 64 accounts can save a room and each account can save 100 rooms. Media
-supports eight simultaneous participants: one native sender and up to seven
-native listeners, plus their browser voice and screen. Saved offline members do not
+supports eight simultaneous participants. Each can send DAW audio and listen to
+individual senders alongside voice and screen sharing. Saved offline members do not
 reserve media slots. Native music has an independent authenticated P2P path per
 listener. Only listeners without a working direct path receive targeted relay
 packets; a forced-relay listener does not move the other listeners onto the

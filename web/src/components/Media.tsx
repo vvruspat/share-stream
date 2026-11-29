@@ -270,13 +270,38 @@ export function ScreenStage({
 }) {
   const [container, setContainer] = useState<HTMLElement | null>(null);
   const [full, setFull] = useState(false);
+  const desktop = window.shareStreamDesktop;
   useEffect(() => {
-    const changed = () => setFull(document.fullscreenElement === container);
+    if (desktop) {
+      const stop = desktop.onCommand((command, value) => {
+        if (command === "stage-fullscreen") setFull(value === true);
+      });
+      return () => {
+        stop();
+        void desktop.setStageFullscreen(false).catch(() => {});
+      };
+    }
+    const changed = () => setFull(!!container && document.fullscreenElement === container);
     document.addEventListener("fullscreenchange", changed);
     return () => document.removeEventListener("fullscreenchange", changed);
-  }, [container]);
+  }, [container, desktop]);
+  useEffect(() => {
+    if (!desktop || !full) return;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        void desktop.setStageFullscreen(false).catch(onError);
+      }
+    };
+    window.addEventListener("keydown", escape, true);
+    return () => window.removeEventListener("keydown", escape, true);
+  }, [desktop, full, onError]);
   const fullscreen = async () => {
     try {
+      if (desktop) {
+        await desktop.setStageFullscreen(!full);
+        return;
+      }
       if (document.fullscreenElement === container) await document.exitFullscreen();
       else if (container?.requestFullscreen) await container.requestFullscreen();
       else
@@ -288,7 +313,11 @@ export function ScreenStage({
     }
   };
   return (
-    <section ref={setContainer} className="panel stage" aria-label="Screen sharing">
+    <section
+      ref={setContainer}
+      className={`panel stage${desktop && full ? " desktop-fullscreen" : ""}`}
+      aria-label="Screen sharing"
+    >
       <TooltipContainer.Provider value={container}>
         {caption && (
           <div className="stage-caption">
@@ -296,7 +325,12 @@ export function ScreenStage({
             <span>{caption}</span>
           </div>
         )}
-        <div className={`screen-area ${stream && sharing ? "has-remote" : ""}`}>
+        <div
+          className={`screen-area ${stream && sharing ? "has-remote" : ""}`}
+          onDoubleClick={(event) => {
+            if (event.target instanceof HTMLVideoElement) void fullscreen();
+          }}
+        >
           <div id="error" className="error-banner" role="alert" hidden={!error}>
             {error}
           </div>

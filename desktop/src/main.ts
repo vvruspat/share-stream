@@ -63,7 +63,7 @@ let timer: ReturnType<typeof setInterval>;
 let quitting = false;
 let endMusicPresence: (() => void) | undefined;
 
-let receiver: MusicReceiver | undefined;
+const receivers = new Map<string, MusicReceiver>();
 function helperBinary() {
   if (app.isPackaged) return join(process.resourcesPath, "bin", "session_helper");
   return process.env.SHARE_STREAM_SESSION_HELPER || join(project, "build", "session_helper");
@@ -143,6 +143,24 @@ function sender(event: IpcMainEvent) {
     return null;
   }
 }
+let stageFullscreen = false;
+let ownsFullscreen = false;
+function setStageFullscreen(window: BrowserWindow, active: boolean) {
+  if (active === stageFullscreen) return active;
+  stageFullscreen = active;
+  if (active) {
+    ownsFullscreen =
+      !window.isFullScreen() && !(process.platform === "darwin" && window.isSimpleFullScreen());
+  }
+  if (ownsFullscreen) {
+    if (process.platform === "darwin") window.setSimpleFullScreen(active);
+    else window.setFullScreen(active);
+  }
+  if (!active) ownsFullscreen = false;
+  if (!window.webContents.isDestroyed() && !window.webContents.isCrashed())
+    window.webContents.send("sharestream:command", "stage-fullscreen", active);
+  return active;
+}
 function show(kind: "main" | DesktopWindow): BrowserWindow {
   const existing = windows.get(kind);
   if (existing && !existing.isDestroyed()) {
@@ -178,9 +196,25 @@ function show(kind: "main" | DesktopWindow): BrowserWindow {
   window.webContents.on("will-navigate", (event, target) => {
     if (!target.startsWith(rendererOrigin + "/")) event.preventDefault();
   });
+  if (kind === "main") {
+    window.on("leave-full-screen", () => {
+      ownsFullscreen = false;
+      setStageFullscreen(window, false);
+    });
+    window.webContents.on("before-input-event", (event, input) => {
+      if (stageFullscreen && input.type === "keyDown" && input.key === "Escape") {
+        event.preventDefault();
+        setStageFullscreen(window, false);
+      }
+    });
+    window.webContents.on("render-process-gone", () => {
+      if (!window.isDestroyed() && stageFullscreen) setStageFullscreen(window, false);
+    });
+  }
   window.on("closed", () => {
     windows.delete(kind);
     if (kind === "main") {
+      stageFullscreen = ownsFullscreen = false;
       stopMusic();
       for (const child of windows.values()) child.close();
     }
@@ -193,12 +227,16 @@ function musicRoute(): MusicRoute | undefined {
   const room = model.launch;
   if (room) return { account: model.active, code: room.code, host: room.host, port: room.port };
 }
-function stopMusic() {
-  receiver?.stop();
-  receiver = undefined;
+function stopMusic(id?: string) {
+  for (const [key, receiver] of receivers) {
+    if (id && id !== key) continue;
+    receiver.stop();
+    receivers.delete(key);
+  }
 }
 function notifyModels() {
-  if (receiver && !receiver.matches(musicRoute())) stopMusic();
+  const route = musicRoute();
+  for (const receiver of receivers.values()) if (!receiver.matches(route)) stopMusic(receiver.id);
   for (const window of windows.values())
     if (!window.isDestroyed() && !window.webContents.isDestroyed())
       window.webContents.send("sharestream:model", directory.model);
@@ -358,21 +396,32 @@ else {
         if (trusted(event) !== windows.get("settings")) throw new Error("Open Settings.");
         return checkUpdates();
       });
-      ipcMain.handle("sharestream:listen", (event, account, code) => {
+      ipcMain.handle("sharestream:stage-fullscreen", (event, active) => {
+        const window = trusted(event);
+        if (window !== windows.get("main") || typeof active !== "boolean")
+          throw new Error("Open the main window.");
+        return setStageFullscreen(window, active);
+      });
+      ipcMain.handle("sharestream:listen", (event, account, code, source?: string) => {
         if (trusted(event) !== windows.get("main")) throw new Error("Open the main window.");
         const route = musicRoute();
         if (!route || route.account !== account || route.code !== code)
           throw new Error("Select a music room first.");
-        stopMusic();
-        receiver = new MusicReceiver(helperBinary(), route);
+        if (source !== undefined && (typeof source !== "string" || !/^[a-f0-9]{32}$/.test(source)))
+          throw new Error("Invalid DAW stream.");
+        for (const r of receivers.values()) if (r.sender === source) stopMusic(r.id);
+        if (receivers.size >= 8) throw new Error("Too many DAW streams.");
+        const receiver = new MusicReceiver(helperBinary(), route, source);
+        receivers.set(receiver.id, receiver);
         return receiver.id;
       });
       ipcMain.handle("sharestream:music-block", (event, id) => {
-        if (trusted(event) !== windows.get("main") || id !== receiver?.id) return null;
-        return receiver?.read() ?? null;
+        if (trusted(event) !== windows.get("main")) return null;
+        return receivers.get(id)?.read() ?? null;
       });
       ipcMain.on("sharestream:stop-music", (event, id) => {
-        if (sender(event) === windows.get("main") && receiver?.id === id) stopMusic();
+        if (sender(event) === windows.get("main") && typeof id === "string" && receivers.has(id))
+          stopMusic(id);
       });
       ipcMain.handle("sharestream:room", async (event, account, code) => {
         trusted(event);

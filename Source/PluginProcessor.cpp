@@ -21,6 +21,14 @@ static float monitorLevel(const std::atomic<float>* value) {
     if(!std::isfinite(db) || std::abs(db)<0.0001f)return 1.0f;
     return db<=-60.0f ? 0.0f : juce::Decibels::decibelsToGain(db);
 }
+static juce::String dawName() {
+    const juce::PluginHostType host;
+    if (host.isLogic()) return "Logic Pro";
+    if (host.type != juce::PluginHostType::UnknownHost) return host.getHostDescription();
+    const auto name = juce::File::getSpecialLocation(juce::File::hostApplicationPath)
+                              .getFileNameWithoutExtension().substring(0, 64).trim();
+    return name.isEmpty() || name.startsWithIgnoreCase("AUHostingService") ? "DAW" : name;
+}
 ShareStreamProcessor::ShareStreamProcessor(Routing routing)
   : AudioProcessor(BusesProperties().withInput("Input",juce::AudioChannelSet::stereo(),true)
                                    .withOutput("Output",juce::AudioChannelSet::stereo(),true)),
@@ -37,6 +45,11 @@ ShareStreamProcessor::ShareStreamProcessor(Routing routing)
       const bool detail = status.startsWith("waiting-") || status == "connection-error";
       value->setProperty("music", s.running ? juce::var(detail ? juce::String("connecting") : status) : juce::var());
       if (detail) value->setProperty("musicDetail", status);
+      if (c.role == sharestream::Role::send && s.running) {
+          value->setProperty("daw", dawName());
+          value->setProperty("streamId", juce::String::toHexString(s.peerId.data(), static_cast<int>(s.peerId.size()), 0));
+          value->setProperty("musicPeak", presencePeak.exchange(0.0f, std::memory_order_relaxed));
+      }
       return juce::var(value);
     }) {
     if(!followsDesktop())config.code=sharestream::newRoomCode();
@@ -99,7 +112,7 @@ void ShareStreamProcessor::prepareToPlay(double rate,int block) {
 // DAWs can release and prepare audio when playback, monitoring, or the device
 // changes. Retain the user's Connect intent; explicit Disconnect/state restore
 // still stops it, and the next prepare re-establishes the same room.
-void ShareStreamProcessor::releaseResources() { std::lock_guard lock(lifecycle);prepared.store(false);lastDawAudio.store(0);engine.disconnect(); meterTime.store(0); }
+void ShareStreamProcessor::releaseResources() { std::lock_guard lock(lifecycle);prepared.store(false);lastDawAudio.store(0);engine.disconnect(); meterTime.store(0); presencePeak.store(0); }
 bool ShareStreamProcessor::isBusesLayoutSupported(const BusesLayout& layout) const {
     auto in=layout.getMainInputChannelSet(),out=layout.getMainOutputChannelSet();
     return (out==juce::AudioChannelSet::mono() || out==juce::AudioChannelSet::stereo()) &&
@@ -135,13 +148,23 @@ void ShareStreamProcessor::processBlock(juce::AudioBuffer<float>& audio,juce::Mi
     }
     // Meter the actual local output, after smoothing and monitoring gain. Audio
     // capture for the remote peer has already happened above this point.
-    for(int ch=0;ch<2;++ch)monitorPeak[ch].store(audio.getNumSamples()>0 && audio.getNumChannels()>0
-        ? audio.getMagnitude(juce::jmin(ch,audio.getNumChannels()-1),0,audio.getNumSamples()) : 0,std::memory_order_relaxed);
+    float blockPeak = 0;
+    for (int ch = 0; ch < 2; ++ch) {
+        const auto peak = audio.getNumSamples() > 0 && audio.getNumChannels() > 0
+            ? audio.getMagnitude(juce::jmin(ch, audio.getNumChannels()-1), 0, audio.getNumSamples()) : 0.0f;
+        monitorPeak[ch].store(peak, std::memory_order_relaxed);
+        if (std::isfinite(peak)) blockPeak = std::max(blockPeak, std::min(1.0f, peak));
+    }
+    // Hold short transients between presence heartbeats, including while a listener is muted.
+    auto held = presencePeak.load(std::memory_order_relaxed);
+    while (!listening && held < blockPeak &&
+           !presencePeak.compare_exchange_weak(held, blockPeak, std::memory_order_relaxed)) {}
     meterTime.store(juce::Time::getMillisecondCounterHiRes()*1000,std::memory_order_release);
 }
 void ShareStreamProcessor::processBlockBypassed(juce::AudioBuffer<float>& audio,juce::MidiBuffer& midi) {
     lastDawAudio.store(0);
     meterTime.store(0);
+    presencePeak.store(0);
     juce::AudioProcessor::processBlockBypassed(audio,midi);
 }
 sharestream::Connection ShareStreamProcessor::configuration() const { std::lock_guard lock(configMutex); return config; }
@@ -219,7 +242,7 @@ void ShareStreamProcessor::syncDesktopRoute(bool restorePreferences) {
     if(bound && roomName.isEmpty())roomName="Selected room";
     const bool routeChanged=next.code!=code || (bound && (!sameAccount || desktopParticipant!=participant ||
         next.host!=host.toStdString() || next.port!=port));
-    if(routeChanged)engine.disconnect();
+    if(routeChanged) { engine.disconnect(); presencePeak.store(0); }
     desktopAccount=user.isObject()?active:juce::String();
     desktopParticipant=bound?participant:juce::String();
     next.code=code;next.host=bound?host.toStdString():sharestream::defaultRelayHost;

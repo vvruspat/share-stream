@@ -80,6 +80,12 @@ test("invalid credentials, oversized names and malformed telemetry are rejected"
     { mic: "yes" },
     { name: "n".repeat(61) },
     { music: "fake" },
+    { musicPeak: 1.1 },
+    { musicPeak: -1 },
+    { musicPeak: NaN },
+    { streamId: "short" },
+    { daw: "a".repeat(65) },
+    { daw: "a\nb" },
   ])
     assert.throws(() => registry.update({ ...plugin, ...patch }));
 });
@@ -95,4 +101,26 @@ test("a ready sender waiting for a listener has a distinct roster status", () =>
   assert.equal(sending.musicDetail, undefined);
   const [legacy] = registry.update({ ...plugin, music: "connecting" });
   assert.equal(participantMusicLabel(legacy), "Connecting music…");
+});
+
+test("DAW metadata follows the sender across browser heartbeats, reconnection and expiry", () => {
+  let now = 10000;
+  const registry = new PresenceRegistry(() => now);
+  const browser: PresenceUpdate = { room, token, source: "browser", connected: true };
+  const current = { ...plugin, streamId: "c".repeat(32), daw: "Logic Pro", musicPeak: 0.5 };
+  registry.update(current);
+  const [person] = registry.update(browser);
+  assert.equal(person.daw, "Logic Pro");
+  assert.equal(person.musicPeak, 0.5);
+  assert.equal(person.streamId, current.streamId);
+  registry.update({ ...current, streamId: "d".repeat(32) });
+  const [newer] = registry.update({ ...current, connected: false });
+  assert.equal(newer.streamId, "d".repeat(32));
+  now += 6000;
+  registry.update(browser);
+  now += 3000;
+  const [expired] = registry.update(browser);
+  assert.equal(expired.streamId, undefined);
+  assert.equal(expired.musicPeak, undefined);
+  assert.equal(expired.daw, undefined);
 });

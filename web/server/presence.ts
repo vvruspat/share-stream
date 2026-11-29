@@ -23,6 +23,9 @@ export class PresenceRegistry {
         if (entry.pluginAt < cutoff) {
           entry.music = null;
           delete entry.musicDetail;
+          delete entry.streamId;
+          delete entry.daw;
+          delete entry.musicPeak;
         }
         if (entry.browserAt < cutoff) {
           entry.browser = entry.mic = entry.speaking = false;
@@ -41,6 +44,17 @@ export class PresenceRegistry {
       !["plugin", "browser"].includes(m.source) ||
       typeof m.connected !== "boolean" ||
       (m.music !== undefined && ![null, "sending", "listening", "connecting"].includes(m.music)) ||
+      (m.streamId !== undefined &&
+        (typeof m.streamId !== "string" || !/^[a-f0-9]{32}$/.test(m.streamId))) ||
+      (m.daw !== undefined &&
+        (typeof m.daw !== "string" ||
+          m.daw.length > 64 ||
+          Array.from(m.daw).some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127))) ||
+      (m.musicPeak !== undefined &&
+        (typeof m.musicPeak !== "number" ||
+          !Number.isFinite(m.musicPeak) ||
+          m.musicPeak < 0 ||
+          m.musicPeak > 1)) ||
       (m.musicDetail !== undefined && !isMusicDetail(m.musicDetail)) ||
       (m.name !== undefined && (typeof m.name !== "string" || m.name.length > 60)) ||
       (m.mic !== undefined && typeof m.mic !== "boolean") ||
@@ -74,7 +88,18 @@ export class PresenceRegistry {
     }
     if (entry) {
       if (m.source === "plugin") {
+        if (!m.connected && m.streamId && entry.streamId && m.streamId !== entry.streamId)
+          return this.publicEntries(entries);
         entry.pluginAt = this.now();
+        if (m.connected && m.streamId) {
+          entry.streamId = m.streamId;
+          entry.daw = m.daw || "DAW";
+          entry.musicPeak = m.musicPeak ?? 0;
+        } else {
+          delete entry.streamId;
+          delete entry.daw;
+          delete entry.musicPeak;
+        }
         entry.music = m.connected ? m.music || "connecting" : null;
         if (entry.music === "connecting" && m.musicDetail) entry.musicDetail = m.musicDetail;
         else delete entry.musicDetail;
@@ -93,6 +118,9 @@ export class PresenceRegistry {
       }
       if (!entry.music && !entry.browser) entries.delete(id);
     }
+    return this.publicEntries(entries);
+  }
+  private publicEntries(entries: Map<string, Entry>) {
     return [...entries.values()].map(
       ({ pluginAt: _p, browserAt: _b, ...publicEntry }) => publicEntry,
     );

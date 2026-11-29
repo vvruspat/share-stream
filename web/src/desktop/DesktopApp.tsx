@@ -10,14 +10,14 @@ import {
   PlusIcon,
 } from "@heroicons/react/24/outline";
 import { initials } from "../call/profile.js";
-import { RoomMusic } from "./RoomMusic.js";
+import { ParticipantMusic } from "./ParticipantMusic.js";
 import { RoomChat } from "./RoomChat.js";
 import { Session } from "../App.js";
 import { Button, Select, MonitorSlider, TooltipProvider } from "../components/ui/index.js";
 import { parseInvitation } from "../call/invitation.js";
 import { randomId } from "../call/crypto.js";
 import type { DesktopModel, DesktopVoiceSettings, DesktopWindow } from "../../shared/desktop.js";
-import { participantMusicLabel, type Participant } from "../../shared/presence.js";
+import { hasDawStream, participantMusicLabel, type Participant } from "../../shared/presence.js";
 
 const bridge = window.shareStreamDesktop!;
 const initial: DesktopModel = {
@@ -70,11 +70,6 @@ function DesktopWorkspace({ model }: { model: DesktopModel }) {
   const [failure, setFailure] = useState("");
   const selected = model.rooms.find((r) => r.code === model.launch?.code);
   const launch = model.launch;
-  const musicRoom =
-    selected ||
-    (!model.active && !launch?.accountId && launch
-      ? { code: launch.code, name: launch.roomName || "Guest room" }
-      : null);
   const invite = useMemo(
     () =>
       model.launch
@@ -127,9 +122,6 @@ function DesktopWorkspace({ model }: { model: DesktopModel }) {
         <Button variant="ghost" onClick={() => open(user ? "rooms" : "account")}>
           <AdjustmentsHorizontalIcon /> Manage rooms
         </Button>
-        {musicRoom && (
-          <RoomMusic account={model.active} code={musicRoom.code} roomName={musicRoom.name} />
-        )}
         <div className="chat-profile">
           <Button variant="ghost" onClick={() => open("account")}>
             <span className="profile-avatar" aria-hidden="true">
@@ -216,7 +208,10 @@ function DesktopPanel({ model, kind }: { model: DesktopModel; kind: DesktopWindo
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [voice, setVoice] = useState(defaults);
-  const [people, setPeople] = useState<Participant[]>([]);
+  const [roster, setRoster] = useState<{ people: Participant[]; self: string; roomCode?: string }>({
+    people: [],
+    self: "",
+  });
   const user = model.accounts.find((a) => a.id === model.active);
   const room = model.rooms.find((r) => r.code === model.launch?.code);
   useEffect(() => {
@@ -225,7 +220,7 @@ function DesktopPanel({ model, kind }: { model: DesktopModel; kind: DesktopWindo
   useEffect(() => {
     const apply = (name: string, value: unknown) => {
       if (name === "settings" && value) setVoice(value as DesktopVoiceSettings);
-      if (name === "participants" && value) setPeople((value as { people: Participant[] }).people);
+      if (name === "participants" && value) setRoster(value as typeof roster);
     };
     void bridge.snapshot("settings").then((value) => apply("settings", value));
     void bridge.snapshot("participants").then((value) => apply("participants", value));
@@ -541,7 +536,7 @@ function DesktopPanel({ model, kind }: { model: DesktopModel; kind: DesktopWindo
         )}
         {kind === "participants" && (
           <ul className="participant-list">
-            {people.map((person) => (
+            {(roster.roomCode === model.launch?.code ? roster.people : []).map((person) => (
               <li className="participant" key={person.id}>
                 <div>
                   <strong>{person.name}</strong>
@@ -549,6 +544,16 @@ function DesktopPanel({ model, kind }: { model: DesktopModel; kind: DesktopWindo
                     {participantMusicLabel(person)} ·{" "}
                     {person.speaking ? "Speaking" : person.mic ? "Mic on" : "Mic off"}
                   </p>
+                  {roster.roomCode && hasDawStream(person) && (
+                    <ParticipantMusic
+                      key={model.active + roster.roomCode + person.id}
+                      account={model.active}
+                      code={roster.roomCode}
+                      person={person}
+                      self={person.id === roster.self}
+                      playback={false}
+                    />
+                  )}
                 </div>
               </li>
             ))}

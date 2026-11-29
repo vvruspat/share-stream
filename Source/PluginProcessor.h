@@ -69,6 +69,7 @@ private:
     const std::atomic<float>* sendMonitorValue=nullptr;
     const std::atomic<float>* listenMonitorValue=nullptr;
     std::array<std::atomic<float>,2> monitorPeak {};
+    std::atomic<float> presencePeak {0};
     std::atomic<juce::int64> meterTime {0};
     std::atomic<double> meterSampleRate {0};
     sharestream::ParticipantPresence presence;

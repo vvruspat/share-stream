@@ -15,8 +15,10 @@ struct Connection {
     int jitterMs = 40;
     bool preferDirect = true;
     AudioQuality quality = AudioQuality::float32;
+    std::optional<Id> selectedSender;
 };
 struct Statistics {
+    Id peerId {};
     bool running = false, relay = false, peer = false, direct = false, waitingForAudio = false;
     int peers = 0, directPeers = 0;
     double rttMs = 0, directRttMs = 0, jitterMs = 0;

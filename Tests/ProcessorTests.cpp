@@ -290,21 +290,28 @@ int main(int argc,char** argv) {
             AccountStore::remove(other);advance([&]{return !plugin.statistics().running && plugin.participantToken().isEmpty();},true);
             std::cout<<"PASS: automatic DAW sender, desktop lifetime, routing, bypass, project recall and account changes\n";return 0;
         }
-        if(argc==3 && std::string(argv[1])=="--watch-desktop-exit") {
+        if((argc==3 || argc==4) && std::string(argv[1])=="--watch-desktop-exit") {
             ShareStreamProcessor plugin;
             // The Electron fixture supplies a private loopback room for this probe.
             check(plugin.desktopOnline() && plugin.configuration().host=="127.0.0.1","live Chat publishes its selected loopback room");
             plugin.prepareToPlay(48000,128);
             juce::AudioBuffer<float> audio(2,128);juce::MidiBuffer midi;audio.clear();
             const juce::File ready(argv[2]);bool streamed=false;
-            for(int n=0;n<4000;++n) {
+            const int tone = argc==4 ? std::stoi(argv[3]) : 0;
+            const auto start=std::chrono::steady_clock::now();
+            for(int n=0;n<22500;++n) {
+                if(tone) for(int i=0;i<128;++i) {
+                    const auto phase=(n*128+i)*juce::MathConstants<double>::twoPi/48000.0;
+                    audio.setSample(0,i,0.25f*std::sin(tone*phase));
+                    audio.setSample(1,i,0.15f*std::sin((tone+500)*phase));
+                }
                 plugin.processBlock(audio,midi);
                 if(!streamed && plugin.statistics().running) {
                     check(ready.replaceWithText("streaming"),"notify Electron test when DAW transmission starts");
                     streamed=true;
                 }
                 if(streamed && !plugin.desktopOnline() && !plugin.statistics().running)return 0;
-                juce::Thread::sleep(5);
+                std::this_thread::sleep_until(start+std::chrono::microseconds((n+1)*128LL*1000000/48000));
             }
             throw std::runtime_error("DAW sender did not follow the lifetime of Chat");
         }

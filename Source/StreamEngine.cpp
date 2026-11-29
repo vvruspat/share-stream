@@ -90,7 +90,7 @@ Statistics StreamEngine::statistics() const {
     std::lock_guard lock(controlMutex);
     Statistics out;
     if (auto* s = active.load()) {
-        out.running=true; out.relay=s->relay.load(); out.peer=s->partner.load(); out.rttMs=s->rtt.load();
+        out.peerId=s->peer; out.running=true; out.relay=s->relay.load(); out.peer=s->partner.load(); out.rttMs=s->rtt.load();
         out.peers=s->peers.load();out.directPeers=s->directPeers.load();
         out.direct=s->direct.load();out.directRttMs=s->directRtt.load();
         out.jitterMs=s->jitterMs.load();
@@ -200,6 +200,8 @@ void StreamEngine::run(Session* s) {
     uint64_t capabilitiesSequence=0;
     struct Path { sockaddr_in address {};double endpointAt=0,directAt=-10000,capsAt=-10000;uint64_t capsSequence=0;uint8_t qualities=1; };
     std::map<Id,Path> paths;
+    // An all-zero selector requests the room's older sender, which publishes no peer ID.
+    const bool specificSender = s->config.selectedSender && *s->config.selectedSender != Id{};
     bool targetedRelay=false;
     int peerCount=0;
     const auto sameAddress=[](const sockaddr_in& a,const sockaddr_in& b){return a.sin_addr.s_addr==b.sin_addr.s_addr && a.sin_port==b.sin_port;};
@@ -246,6 +248,7 @@ void StreamEngine::run(Session* s) {
             const bool own=h->peer==s->peer && h->role==s->config.role;
             if(h->kind==Kind::endpoint && fromRelay && own && n==80) {
                 Id candidate {};std::copy_n(wire.data()+54,16,candidate.begin());
+                if (specificSender && candidate != *s->config.selectedSender) continue;
                 sockaddr_in endpoint {};endpoint.sin_family=AF_INET;
                 std::memcpy(&endpoint.sin_addr.s_addr,wire.data()+48,4);std::memcpy(&endpoint.sin_port,wire.data()+52,2);
                 if(endpoint.sin_port && endpoint.sin_addr.s_addr && candidate!=s->peer) {
@@ -278,7 +281,14 @@ void StreamEngine::run(Session* s) {
                 continue;
             }
             if(h->kind==Kind::cookie && own && n==controlBytes) {
-                writeHeader(wire.data(),{Kind::join,s->config.role,s->room.id,s->peer,groupVersion}); net::send(fd,wire.data(),controlBytes,relayAddress);
+                const bool multiple = h->sequence == multiSenderVersion;
+                writeHeader(wire.data(), {Kind::join, s->config.role, s->room.id, s->peer, multiple ? multiSenderVersion : groupVersion});
+                size_t joinBytes = controlBytes;
+                if (multiple && s->config.selectedSender) {
+                    std::copy(s->config.selectedSender->begin(), s->config.selectedSender->end(), wire.begin() + controlBytes);
+                    joinBytes += s->config.selectedSender->size();
+                }
+                net::send(fd, wire.data(), joinBytes, relayAddress);
             } else if(h->kind==Kind::ready && own && n==controlBytes) {
                 if(wire[48]==2) { setError("Role already in use. Your partner must select the opposite role."); s->relay.store(false); }
                 else if(wire[48]==4) {setError("Update the music sender to use a group room.");s->relay.store(false);}
@@ -288,6 +298,7 @@ void StreamEngine::run(Session* s) {
                 s->rtt.store(std::max(0.0,milliseconds()-h->sequence/1000.0)); s->lastRelay.store(milliseconds());
                 peerCount=wire[49];targetedRelay=wire[50]==1;s->partner.store(peerCount>0);
             } else if((h->kind==Kind::audio || h->kind==Kind::encodedAudio) && s->config.role==Role::receive && h->peer!=s->peer) {
+                if (specificSender && h->peer != *s->config.selectedSender) continue;
                 AudioPacket decoded {};std::optional<EncodedFrame> encoded;
                 if(h->kind==Kind::encodedAudio) {
                     encoded=decryptFrame(wire.data(),static_cast<size_t>(n),s->room.key);

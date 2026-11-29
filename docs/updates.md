@@ -1,6 +1,6 @@
 # Native installation and updates
 
-The macOS installer includes Share Stream Chat and the sending plug-in in VST3 and AU formats. In Chat, select a room and click **Listen to mix** to play its music. The Windows and Linux rows describe earlier releases.
+The macOS installer includes Share Stream Chat and the sending plug-in in VST3 and AU formats. In Chat, select a room and unmute a DAW source under **Participants** to hear it. The Windows and Linux rows describe earlier releases.
 
 | Platform | Installer | Destinations |
 | --- | --- | --- |

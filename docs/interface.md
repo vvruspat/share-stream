@@ -3,14 +3,14 @@
 Share Stream Chat owns the account and music destination for VST3 and AU. Select
 a room in the desktop sidebar to route the plug-in there. An active stream follows
 the selection under the same account. Switching accounts or signing out stops
-music. Browsing keeps the current voice and screen call open.
+music. Selecting a room also moves the active voice call and screen share.
 
 Native introductions use `stream.whitesquirrel.digital:48100/UDP`. New invites
 carry this hostname. Saved projects and legacy invitations containing the former
 built-in relay IP migrate to this domain; custom relay addresses remain intact.
 The network worker resolves it through DNS before the existing UDP handshake.
 
-Rooms support up to eight people: one music sender and up to seven listeners.
+Rooms support up to eight people. Each DAW sender has a row under their name in Participants. Unmute one or more sources to hear them. The source program, meter and music gain are separate from voice volume. Double-click a shared screen or use its full-screen button to expand it. Escape returns to the room.
 Each listener has an independent authenticated P2P path, with targeted relay as
 fallback. Browser voice and screen form independent WebRTC links for every pair.
 Audio payload formats and encryption stay compatible; targeted relay adds a

@@ -273,7 +273,12 @@
   border-color: #77504e;
   color: #ffe5dc;
 }
-.call-column .stage:fullscreen {
+.call-column .stage.desktop-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  width: 100vw;
+  height: 100vh;
   margin: 0;
   border: 0;
   border-radius: 0;
@@ -562,34 +567,48 @@
   }
 }
 
-.room-music {
-  margin-top: auto;
-  padding: 12px 2px;
-  display: grid;
-  gap: 6px;
-  border-top: 1px solid var(--border);
-}
-.room-music .button {
-  justify-content: flex-start;
-}
-.room-music small {
-  font-size: 11px;
-  color: var(--muted);
-}
-.room-music label {
-  display: flex;
+.call-column .participant:has(.participant-music) {
   flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 4px;
-  margin: 0;
-  color: var(--muted);
-  letter-spacing: 0;
+  row-gap: 4px;
 }
-.room-music input {
-  width: 100%;
+.participant-music {
+  display: flex;
+  flex: 0 0 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 10px;
+  padding-inline-start: 40px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.participant-music .daw-host,
+.participant-music .daw-gain,
+.participant-music .daw-mute {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.participant-music .daw-mute {
+  padding: 3px 8px;
+  min-height: 28px;
+  font-size: 12px;
+}
+.participant-music svg {
+  width: 15px;
+  height: 15px;
+}
+.participant-music .daw-meter {
+  width: 76px;
+}
+.participant-music .daw-gain {
+  margin: 0;
+  font-size: 11px;
+}
+.daw-gain input {
+  width: 72px;
   padding: 0;
   accent-color: var(--accent);
 }
-.room-music + .chat-profile {
-  margin-top: 0;
+.participant-music small {
+  font-size: 11px;
 }
