@@ -3,6 +3,7 @@
 #include <iostream>
 #include <stdexcept>
 #if JUCE_MAC
+#include "MacInstallation.h"
 #include <unistd.h>
 #endif
 static void check(bool condition,const char* message) {if(!condition)throw std::runtime_error(message);}
@@ -53,20 +54,29 @@ int main(int argc,char** argv) {
             check(extractZip(zip,temp.getChildFile("unzip")).failed(),"archive traversal rejected");
         }
 #if JUCE_MAC
-        if(argc==2) {
-            auto payload=temp.getChildFile("payload");
+        if(argc==2 || argc==3) {
+            const auto payload=temp.getChildFile("payload"), home=temp.getChildFile("home"), backup=temp.getChildFile("signed-backup");
+            const auto legacy=home.getChildFile("Applications/Share Stream.app");
             check(extractArchive(juce::File(argv[1]),payload).wasOk(),"signed macOS payload extraction");
-            std::vector<InstallItem> items;
-            for(auto name:{"Share Stream.vst3","Share Stream.component","Share Stream.app","Share Stream Chat.app"})
-                items.push_back({payload.getChildFile(name),temp.getChildFile("installed").getChildFile(name)});
-            result=install(items,temp.getChildFile("signed-backup"),[](const auto& file){
-                juce::ChildProcess verify;
-                bool okay=verify.start(juce::StringArray{"/usr/bin/codesign","--verify","--deep","--strict","-R","=anchor apple generic and certificate leaf[subject.OU] = \"3WKK5AGY66\"",file.getFullPathName()})
-                    && verify.waitForProcessToFinish(15000) && verify.getExitCode()==0;
-                return okay?juce::Result::ok():juce::Result::fail("invalid signature");
-            });
-            check(result.wasOk(),"all four signed bundles install in one transaction");
-            check(access(temp.getChildFile("installed/Share Stream.app/Contents/MacOS/Share Stream").getFullPathName().toRawUTF8(),X_OK)==0,"installed standalone executable permission preserved");
+            legacy.getParentDirectory().createDirectory();
+            if(argc==3) {
+                juce::ChildProcess copy;
+                check(copy.start(juce::StringArray{"/usr/bin/ditto",argv[2],legacy.getFullPathName()}) &&
+                      copy.waitForProcessToFinish(60000) && copy.getExitCode()==0, "stage previous signed receiver");
+            } else {
+                legacy.createDirectory();
+                legacy.getChildFile("keep").replaceWithText("unrelated application");
+            }
+            juce::String note;
+            result=installMacPayload(payload, home, backup, note);
+            check(result.wasOk() && note.isEmpty(),"install three signed bundles into the test home");
+            check(home.getChildFile("Library/Audio/Plug-Ins/VST3/Share Stream.vst3").isDirectory() &&
+                  home.getChildFile("Library/Audio/Plug-Ins/Components/Share Stream.component").isDirectory(),"both DAW formats installed");
+            check(access(home.getChildFile("Applications/Share Stream Chat.app/Contents/MacOS/Share Stream Chat").getFullPathName().toRawUTF8(),X_OK)==0,"installed Chat is executable");
+            if(argc==3) check(!legacy.exists() && backup.getChildFile("Share Stream.app").isDirectory(),"previous receiver moved to backup");
+            else check(legacy.getChildFile("keep").existsAsFile(),"unrelated application is preserved");
+            payload.getChildFile("Share Stream.app").createDirectory();
+            check(installMacPayload(payload,home,backup,note).failed(),"refuse extra applications in Setup");
         }
 #else
         juce::ignoreUnused(argc,argv);

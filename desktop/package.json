@@ -1,6 +1,6 @@
 {
   "name": "@share-stream/desktop",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "main": "build/desktop/src/main.js",
   "scripts": {

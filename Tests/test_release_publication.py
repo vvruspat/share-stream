@@ -37,12 +37,14 @@ class PublicationTests(unittest.TestCase):
         assets = publisher.ASSETS if assets is None else assets
         dist = root/'dist'
         dist.mkdir()
-        for name in assets + ['NOTARIZATION.json']:
+        for name in assets:
             (dist/name).write_bytes(name.encode())
         hashes = {name: hashlib.sha256((dist/name).read_bytes()).hexdigest() for name in assets}
-        (dist/'SHA256SUMS.txt').write_text(''.join(f'{digest}  {name}\n' for name, digest in hashes.items()))
+        (dist/'SHA256SUMS.txt').write_text(''.join(f'{digest}  {name}\n' for name, digest in hashes.items() if name in publisher.MACOS_ASSETS))
+        (dist/'NOTARIZATION.json').write_text(json.dumps(dict(status='Accepted', installer=dict(status='Accepted'),
+            stapledBundles=['Share Stream Chat.app', 'Share Stream.vst3', 'Share Stream.component'])))
         assets = []
-        for file in dist.iterdir():
+        for file in (dist/name for name in hashes):
             assets.append(dict(name=file.name, digest='sha256:'+hashlib.sha256(file.read_bytes()).hexdigest(), size=file.stat().st_size))
         return dict(id=417, tag_name='v0.4.1', draft=draft, assets=assets)
 
@@ -67,6 +69,28 @@ class PublicationTests(unittest.TestCase):
                             self.assertEqual(calls, [['gh', 'release', 'edit', 'v0.4.1', '--draft=false', '--latest']] if draft else [])
             finally:
                 os.chdir(previous)
+
+    def test_macos_publication_requires_verified_payload_and_installer(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.fixture(root, True, publisher.MACOS_ASSETS)
+            previous = Path.cwd()
+            os.chdir(root)
+            try:
+                with patch.dict(os.environ, RELEASE_TAG='v0.8.0', CROSS_PLATFORM='false'), patch.object(publisher, 'get_release') as query:
+                    report = root/'dist/NOTARIZATION.json'
+                    report.write_text(json.dumps(dict(status='Accepted', installer=dict(status='Invalid'))))
+                    with self.assertRaisesRegex(RuntimeError, 'notarization'):
+                        publisher.main()
+                    (root/'dist/SHA256SUMS.txt').write_text('')
+                    with self.assertRaisesRegex(RuntimeError, 'checksums'):
+                        publisher.main()
+                    query.assert_not_called()
+            finally:
+                os.chdir(previous)
+
+    def test_only_setup_is_public_for_macos(self):
+        self.assertEqual(publisher.MACOS_ASSETS, ['ShareStream-Setup-macOS.zip'])
 
     def test_complete_draft_is_promoted_without_reupload(self):
         self.run_existing(True)

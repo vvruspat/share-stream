@@ -138,6 +138,7 @@ test(
         )
         .toBe(true);
       await invite.getByRole("button", { name: "Close", exact: true }).click();
+      await require("./roomMusic.cjs")(main, root, nativeBuild, expect);
       const accountAgain = application.waitForEvent("window");
       await main.getByRole("button", { name: "desktop_test", exact: true }).click();
       const signing = await accountAgain;

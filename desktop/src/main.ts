@@ -14,6 +14,7 @@ import type { IpcMainInvokeEvent, IpcMainEvent } from "electron";
 import { spawn } from "node:child_process";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { MusicReceiver, type MusicRoute } from "./musicReceiver.js";
 import { announceDesktop } from "./musicPresence.js";
 import { DesktopDirectory, serverOrigin } from "./directory.js";
 import type { DesktopWindow } from "../../web/shared/desktop.js" with {
@@ -62,16 +63,18 @@ let timer: ReturnType<typeof setInterval>;
 let quitting = false;
 let endMusicPresence: (() => void) | undefined;
 
-function helper(command?: Record<string, unknown>): Promise<any> {
-  const binary =
-    process.env.SHARE_STREAM_SESSION_HELPER ||
-    (app.isPackaged
-      ? join(process.resourcesPath, "bin", "session_helper")
-      : join(project, "build", "session_helper"));
+let receiver: MusicReceiver | undefined;
+function helperBinary() {
+  if (app.isPackaged) return join(process.resourcesPath, "bin", "session_helper");
+  return process.env.SHARE_STREAM_SESSION_HELPER || join(project, "build", "session_helper");
+}
+function helper(command?: Record<string, unknown>, timeoutMs = 5000): Promise<any> {
   return new Promise((accept, reject) => {
-    const child = spawn(binary, command ? [] : ["--paths"], { stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(helperBinary(), command ? [] : ["--paths"], {
+      stdio: ["pipe", "pipe", "pipe"],
+    });
     let output = "";
-    const timeout = setTimeout(() => child.kill(), 5000);
+    const timeout = setTimeout(() => child.kill(), timeoutMs);
     child.stdout.on("data", (data) => {
       output += String(data);
       if (output.length > 1048576) child.kill();
@@ -95,6 +98,32 @@ function helper(command?: Record<string, unknown>): Promise<any> {
     });
     child.stdin.end(command ? JSON.stringify(command) + "\n" : undefined);
   });
+}
+let checkingUpdates = false;
+async function checkUpdates(automatic = false): Promise<string> {
+  if (checkingUpdates) return "An update check is in progress.";
+  checkingUpdates = true;
+  try {
+    const update = await helper({ operation: automatic ? "startupUpdate" : "checkUpdate" }, 30000);
+    if (!update.available || quitting) return update.message;
+    const choice = await dialog.showMessageBox(show("main"), {
+      type: "info",
+      message: update.message,
+      detail: "Save your DAW session before updating Share Stream Chat and the plug-in.",
+      buttons: ["Later", "Download and install"],
+      defaultId: 0,
+      cancelId: 0,
+    });
+    if (choice.response !== 1) return update.message;
+    const installed = await helper(
+      { operation: "installUpdate", expected: update.message },
+      600000,
+    );
+    if (installed.launched) app.quit();
+    return installed.message;
+  } finally {
+    checkingUpdates = false;
+  }
 }
 function trusted(event: IpcMainInvokeEvent | IpcMainEvent) {
   const window = BrowserWindow.fromWebContents(event.sender);
@@ -151,12 +180,29 @@ function show(kind: "main" | DesktopWindow): BrowserWindow {
   });
   window.on("closed", () => {
     windows.delete(kind);
-    if (kind === "main") for (const child of windows.values()) child.close();
+    if (kind === "main") {
+      stopMusic();
+      for (const child of windows.values()) child.close();
+    }
   });
   void window.loadURL(`${rendererOrigin}/${development ? "" : "index.html"}?window=${kind}`);
   return window;
 }
+function musicRoute(): MusicRoute | undefined {
+  const model = directory.model;
+  const room = model.active
+    ? model.rooms.find((r) => r.code === model.musicRoomCode)
+    : !model.launch?.accountId
+      ? model.launch
+      : null;
+  if (room) return { account: model.active, code: room.code, host: room.host, port: room.port };
+}
+function stopMusic() {
+  receiver?.stop();
+  receiver = undefined;
+}
 function notifyModels() {
+  if (receiver && !receiver.matches(musicRoute())) stopMusic();
   for (const window of windows.values())
     if (!window.isDestroyed() && !window.webContents.isDestroyed())
       window.webContents.send("sharestream:model", directory.model);
@@ -176,6 +222,7 @@ else {
   });
   app.on("before-quit", () => {
     quitting = true;
+    stopMusic();
     clearInterval(timer);
     endMusicPresence?.();
     endMusicPresence = undefined;
@@ -311,6 +358,26 @@ else {
         trusted(event);
         await directory.selectAccount(id);
       });
+      ipcMain.handle("sharestream:check-updates", (event) => {
+        if (trusted(event) !== windows.get("settings")) throw new Error("Open Settings.");
+        return checkUpdates();
+      });
+      ipcMain.handle("sharestream:listen", (event, account, code) => {
+        if (trusted(event) !== windows.get("main")) throw new Error("Open the main window.");
+        const route = musicRoute();
+        if (!route || route.account !== account || route.code !== code)
+          throw new Error("Select a music room first.");
+        stopMusic();
+        receiver = new MusicReceiver(helperBinary(), route);
+        return receiver.id;
+      });
+      ipcMain.handle("sharestream:music-block", (event, id) => {
+        if (trusted(event) !== windows.get("main") || id !== receiver?.id) return null;
+        return receiver?.read() ?? null;
+      });
+      ipcMain.on("sharestream:stop-music", (event, id) => {
+        if (sender(event) === windows.get("main") && receiver?.id === id) stopMusic();
+      });
       ipcMain.handle("sharestream:music-room", (event, account, code) => {
         trusted(event);
         if (typeof code !== "string") throw new Error("Choose a room from your account.");
@@ -402,6 +469,8 @@ else {
           windows.get("main")?.webContents.send("sharestream:command", name, value);
       });
       show("main");
+      if (app.isPackaged && !process.env.SHARE_STREAM_DESKTOP_TEST)
+        void checkUpdates(true).catch(() => {});
       await directory.poll(true);
       if (quitting) return;
       endMusicPresence = announceDesktop(paths.accounts);

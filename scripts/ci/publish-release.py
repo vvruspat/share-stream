@@ -47,12 +47,19 @@ def main():
     assets = MACOS_ASSETS + (EXTRA_ASSETS if publish_cross_platform(os.environ.get('CROSS_PLATFORM', 'true')) else [])
     hashes = {name: hashlib.sha256((dist/name).read_bytes()).hexdigest() for name in assets}
     # Check the separately authenticated notarization job's macOS checksums too.
+    expected = {name: hashes[name] for name in MACOS_ASSETS}
+    checksums = {}
     for line in (dist/'SHA256SUMS.txt').read_text().splitlines():
         digest, name = line.split(maxsplit=1)
-        assert hashes[name.lstrip('*')] == digest, f'Checksum mismatch: {name}'
-    (dist/'SHA256SUMS.txt').write_text(''.join(f'{digest}  {name}\n' for name, digest in hashes.items()))
-    files = assets + ['SHA256SUMS.txt', 'NOTARIZATION.json']
-    hashes.update({name: hashlib.sha256((dist/name).read_bytes()).hexdigest() for name in files if name not in hashes})
+        checksums[name.lstrip('*')] = digest
+    if checksums != expected:
+        raise RuntimeError('Signed macOS job checksums do not match the installer')
+    report = json.loads((dist/'NOTARIZATION.json').read_text())
+    if (report.get('status') != 'Accepted' or report.get('installer', {}).get('status') != 'Accepted'
+            or sorted(report.get('stapledBundles', [])) != sorted([
+                'Share Stream Chat.app', 'Share Stream.vst3', 'Share Stream.component'])):
+        raise RuntimeError('Incomplete Apple notarization evidence')
+    files = assets
     release = get_release(tag)
     if release is None:
         subprocess.run(['gh', 'release', 'create', tag, '--draft', '--verify-tag', '--title', f'Share Stream {tag}',
