@@ -48,7 +48,7 @@ export type SignalPayload =
   | RemoteMedia
   | { description: RTCSessionDescriptionInit }
   | { candidate: RTCIceCandidateInit };
-export const WEB_VERSION = "0.8.0";
+export const WEB_VERSION = "0.8.1";
 // v3 supports independent peer links in group calls.
 export const SIGNAL_VERSION = 3;
 export const MAX_PARTICIPANTS = 8;

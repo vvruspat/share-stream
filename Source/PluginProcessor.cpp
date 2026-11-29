@@ -33,9 +33,10 @@ ShareStreamProcessor::ShareStreamProcessor(Routing routing)
       const juce::String roomLabel="ShareStream-call-room-v1:"+juce::String(c.code);
       value->setProperty("room",juce::SHA256(roomLabel.toRawUTF8(),roomLabel.getNumBytesAsUTF8()).toHexString());
       value->setProperty("token",token);const auto name=followsDesktop()?desktopName:directory.name();if(name.isNotEmpty())value->setProperty("name",name);value->setProperty("source","plugin");value->setProperty("connected",s.running);
-      juce::var music;
-      if(s.running)music=juce::String(!s.peer || s.waitingForAudio ? "connecting" : c.role==sharestream::Role::send ? "sending" : "listening");
-      value->setProperty("music",music);
+      const auto status = sharestream::ParticipantPresence::musicStatus(s, c.role == sharestream::Role::send);
+      const bool detail = status.startsWith("waiting-") || status == "connection-error";
+      value->setProperty("music", s.running ? juce::var(detail ? juce::String("connecting") : status) : juce::var());
+      if (detail) value->setProperty("musicDetail", status);
       return juce::var(value);
     }) {
     if(!followsDesktop())config.code=sharestream::newRoomCode();

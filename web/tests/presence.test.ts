@@ -1,7 +1,7 @@
 import { test } from "vite-plus/test";
 import assert from "node:assert/strict";
 import { PresenceRegistry, participantId } from "../server/presence.js";
-import type { PresenceUpdate } from "../shared/presence.js";
+import { participantMusicLabel, type PresenceUpdate } from "../shared/presence.js";
 const token = "a".repeat(32),
   room = "b".repeat(64);
 const plugin: PresenceUpdate = { room, token, source: "plugin", connected: true, music: "sending" };
@@ -82,4 +82,17 @@ test("invalid credentials, oversized names and malformed telemetry are rejected"
     { music: "fake" },
   ])
     assert.throws(() => registry.update({ ...plugin, ...patch }));
+});
+
+test("a ready sender waiting for a listener has a distinct roster status", () => {
+  const registry = new PresenceRegistry();
+  const waiting = { ...plugin, music: "connecting", musicDetail: "waiting-for-listeners" } as const;
+  registry.update(waiting);
+  const [self] = registry.update({ room, token, source: "browser", connected: true });
+  assert.equal(participantMusicLabel(self), "Ready · waiting for listeners");
+  const [sending] = registry.update(plugin);
+  assert.equal(participantMusicLabel(sending), "Sending music");
+  assert.equal(sending.musicDetail, undefined);
+  const [legacy] = registry.update({ ...plugin, music: "connecting" });
+  assert.equal(participantMusicLabel(legacy), "Connecting music…");
 });

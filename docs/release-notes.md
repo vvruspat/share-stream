@@ -1,7 +1,7 @@
-# Share Stream 0.8.0
+# Share Stream 0.8.1
 
-Download **ShareStream-Setup-macOS.zip**, unzip it and open **Share Stream Setup.app**. Setup installs Share Stream Chat and the DAW plug-in (VST3 and Audio Unit for Logic). Requires macOS 13 or later on Apple Silicon or Intel.
+Select a room in the Chat sidebar to move the conversation, voice call, shared screen and DAW stream together. An active music listener follows the selection. Your microphone keeps its mute state and an active screen share continues without another picker. Capture starts off when you reopen the app or change accounts.
 
-- **To listen**, open Chat, choose a room and click **Listen to mix**. Music has its own volume. Messages, voice and shared screens are in the same app. Listening needs no microphone permission.
-- **To broadcast**, select the room in Chat and insert Share Stream on the track or master bus in your DAW. An active plug-in follows your account and room.
-- **To upgrade**, save your session and quit the DAW and both old Share Stream apps. Setup keeps your accounts and moves the previous signed receiver alongside the installation backup. Open Chat after installing.
+Participants now shows **Ready · waiting for listeners** when the DAW sender has connected and is waiting for someone to listen. It changes to **Sending music** when a listener connects.
+
+Download **ShareStream-Setup-macOS.zip**, unzip it and open **Share Stream Setup.app**. Setup installs Chat, VST3 and AU together for Intel and Apple Silicon on macOS 13 or later. Restart Chat and your DAW after updating.

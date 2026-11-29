@@ -1,8 +1,26 @@
 export type MusicState = "sending" | "listening" | "connecting" | null;
+const musicDetails = {
+  "waiting-for-listeners": "Ready · waiting for listeners",
+  "waiting-for-sender": "Waiting for a sender",
+  "waiting-for-audio": "Waiting for DAW audio",
+  "connection-error": "Music connection error",
+} as const;
+export type MusicDetail = keyof typeof musicDetails;
+export function isMusicDetail(value: unknown): value is MusicDetail {
+  return typeof value === "string" && Object.hasOwn(musicDetails, value);
+}
+export function participantMusicLabel(p: Participant): string {
+  if (p.music === "connecting")
+    return p.musicDetail ? musicDetails[p.musicDetail] : "Connecting music…";
+  if (p.music === "sending") return "Sending music";
+  if (p.music === "listening") return "Listening to music";
+  return "Voice only · Plugin not connected";
+}
 export interface Participant {
   id: string;
   name: string;
   music: MusicState;
+  musicDetail?: MusicDetail;
   browser: boolean;
   mic: boolean;
   speaking: boolean;
@@ -13,6 +31,7 @@ export interface PresenceUpdate {
   source: "plugin" | "browser";
   connected: boolean;
   music?: MusicState;
+  musicDetail?: MusicDetail;
   mic?: boolean;
   speaking?: boolean;
   name?: string;

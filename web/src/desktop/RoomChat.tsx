@@ -16,15 +16,7 @@ const readable = (error: unknown) =>
     ? error.message.replace(/^Error invoking remote method '[^']+': Error: /, "")
     : "Chat unavailable.";
 
-export function RoomChat({
-  account,
-  room,
-  activeCall,
-}: {
-  account: string;
-  room: SavedRoom;
-  activeCall: boolean;
-}) {
+export function RoomChat({ account, room }: { account: string; room: SavedRoom }) {
   const [messages, setMessages] = useState<RoomMessage[]>([]);
   const [older, setOlder] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -127,14 +119,7 @@ export function RoomChat({
       <header className="conversation-heading">
         <ChatBubbleLeftIcon />
         <div>
-          {activeCall ? (
-            <h2>Room chat</h2>
-          ) : (
-            <>
-              <h1>{room.name}</h1>
-              <small>Room chat</small>
-            </>
-          )}
+          <h2>Room chat</h2>
         </div>
         <Menu
           label="Chat options"

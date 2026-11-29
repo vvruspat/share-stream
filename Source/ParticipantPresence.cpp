@@ -1,4 +1,5 @@
 #include "ParticipantPresence.h"
+#include "StreamEngine.h"
 #include "Protocol.h"
 
 namespace sharestream {
@@ -29,6 +30,14 @@ juce::String ParticipantPresence::localToken(const juce::String& room) {
     const auto label=device+":"+room;
     return juce::SHA256(label.toRawUTF8(),label.getNumBytesAsUTF8()).toHexString().substring(0,32);
 }
+juce::String ParticipantPresence::musicStatus(const Statistics& stats, bool sending) {
+    if (!stats.running) return {};
+    if (!stats.error.empty()) return "connection-error";
+    if (stats.waitingForAudio) return "waiting-for-audio";
+    if (!stats.relay && !stats.direct) return "connecting";
+    if (!stats.peer) return sending ? "waiting-for-listeners" : "waiting-for-sender";
+    return sending ? "sending" : "listening";
+}
 void ParticipantPresence::run() {
     const auto endpoint=juce::SystemStats::getEnvironmentVariable("SHARE_STREAM_PRESENCE_URL","https://stream.whitesquirrel.digital/api/presence");
     auto post=[&](const juce::var& body)->juce::var {
@@ -54,7 +63,7 @@ void ParticipantPresence::run() {
         if(auto* list=response["participants"].getArray()) {
             next.available=true;
             for(const auto& item:*list)next.participants.push_back({item["id"].toString(),item["name"].toString(),
-                item["music"].toString(),static_cast<bool>(item["browser"]),static_cast<bool>(item["mic"]),static_cast<bool>(item["speaking"])});
+                item.getProperty("musicDetail",item["music"]).toString(),static_cast<bool>(item["browser"]),static_cast<bool>(item["mic"]),static_cast<bool>(item["speaking"])});
         }
         { std::lock_guard lock(mutex);current=std::move(next); }
         previous=body;

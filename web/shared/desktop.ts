@@ -22,10 +22,10 @@ export interface DesktopLaunch {
 export interface DesktopModel {
   accounts: Account[];
   active: string;
-  musicRoomCode?: string;
   rooms: SavedRoom[];
   invitations: RoomInvitation[];
   launch: DesktopLaunch | null;
+  callSession?: number;
   error: string;
 }
 export interface DesktopBridge {
@@ -45,8 +45,7 @@ export interface DesktopBridge {
   listenMusic(account: string, code: string): Promise<string>;
   readMusic(id: string): Promise<Uint8Array | null>;
   stopMusic(id: string): void;
-  selectMusicRoom(account: string, code: string): Promise<void>;
-  selectRoom(code: string): Promise<void>;
+  selectRoom(account: string, code: string): Promise<void>;
   openWindow(kind: DesktopWindow): Promise<void>;
   closeWindow(): void;
   copyInvite(link?: boolean): Promise<void>;

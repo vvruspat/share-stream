@@ -12,9 +12,9 @@
 
 Share Stream Chat lets you exchange messages, talk, share screens and listen to a room’s stereo mix. The Share Stream plug-in sends audio from a DAW.
 Default relay: **stream.whitesquirrel.digital:48100 UDP**.
-**Open Share Stream Chat** brings room messages, voice and shared screens into one macOS app. Room members can read and send messages outside a call. Sign in and select a room in Chat’s sidebar to route VST3/AU music there under your account. The active DAW insert automatically sends stereo audio to the selected room while Chat is running. The local mix passes through at unity. Bypassing the insert, quitting Chat, or signing out stops transmission. Voice and screen stay in their current call until you choose to switch.
+**Open Share Stream Chat** brings room messages, voice and shared screens into one macOS app. Room members can read and send messages outside a call. Sign in and select a room in Chat’s sidebar to route VST3/AU music there under your account. The active DAW insert automatically sends stereo audio to the selected room while Chat is running. The local mix passes through at unity. Bypassing the insert, quitting Chat, or signing out stops transmission. Choosing a room also switches messages, voice, screen sharing and music playback. An open microphone keeps its mute state and an active screen share follows you.
 
-In **Participants**, adjust the slider next to each person to set their voice to 0–200% on your output. Choose **Listen to mix** in Chat to hear DAW music. Chat remembers listening and volume for each room. Microphone and screen always require a button click.
+In **Participants**, adjust the slider next to each person to set their voice to 0–200% on your output. Choose **Listen to mix** in Chat to hear DAW music. Chat remembers listening and volume for your account. Microphone and screen always require a button click.
 
 Settings and room/account actions open separate windows. Room renames synchronize
 across participants. Invitations can be copied as a code or sent to a username;
@@ -22,7 +22,7 @@ the recipient accepts or declines them in the app. Passwords accept any 3+
 characters. Music still supports Float32, PCM24 and Opus 320 kbps, independent
 local monitoring, direct P2P with relay fallback and up to eight participants.
 
-Release 0.8.0 targets **macOS only**, on Intel and Apple Silicon.
+Release 0.8.1 targets **macOS only**, on Intel and Apple Silicon.
 Share Stream Chat and Setup require **macOS 13+**.
 The existing browser client remains available for compatibility.
 React, TypeScript, Vite+, styled Radix UI and Heroicons are shared with Chat.
@@ -74,7 +74,7 @@ Chat and the plug-in use the same installer for updates. In Chat, open **Audio s
    Приглашение можно скопировать через **Invite** или меню комнаты.
 4. Слушатель открывает **Share Stream Chat**, принимает приглашение и выбирает комнату. Кнопка **Listen to mix** включает музыку. Для прослушивания микрофон не требуется.
 5. Громкость музыки регулируется под кнопкой прослушивания. Выход можно выбрать в **Audio settings → Audio output**.
-6. Чтобы направить музыку в другую комнату, выберите её в боковой панели Chat. Чтобы перевести туда и звонок, нажмите **Switch voice to this room**.
+6. Выберите комнату в боковой панели Chat. Переписка, звонок, показ экрана, прослушивание и передача из DAW переключатся вместе.
    Уровни L/R в плагине показывают входной сигнал.
 7. Чтобы остановить передачу из DAW, включите bypass, выключите плагин или завершите Chat.
 

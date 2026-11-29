@@ -138,7 +138,7 @@ test(
         )
         .toBe(true);
       await invite.getByRole("button", { name: "Close", exact: true }).click();
-      await require("./roomMusic.cjs")(main, root, nativeBuild, expect);
+      await require("./roomMusic.cjs")(main, root, nativeBuild, expect, env);
       const accountAgain = application.waitForEvent("window");
       await main.getByRole("button", { name: "desktop_test", exact: true }).click();
       const signing = await accountAgain;
@@ -352,6 +352,9 @@ test(
         .fill("Bring the vocal up a little.");
       await a.main.getByRole("button", { name: "Send message" }).click();
       await b.main.getByText("Bring the vocal up a little.", { exact: true }).waitFor();
+      await a.main.evaluate(() => {
+        window.previousRoomPCs = [...window.testPCs];
+      });
       await a.main.getByRole("navigation").getByRole("button", { name: "Notes" }).click();
       await a.main.getByRole("heading", { name: "Notes", level: 1 }).waitFor();
       const browsed = JSON.parse(await readFile(envA.SHARE_STREAM_ACCOUNT_FILE, "utf8"));
@@ -361,14 +364,48 @@ test(
         browsed.musicRoom.participant,
         created.rooms.find((r) => r.code === browsed.musicRoom.code).participant,
       );
-      assert.equal(
-        browsed.room.code,
-        room.code,
-        "browsing routes DAW music independently of the voice call",
-      );
+      assert.deepEqual(browsed.room, browsed.musicRoom);
       assert.equal(await a.main.getByText("Bring the vocal up a little.").count(), 0);
-      await expect(a.main.locator("#status")).toHaveText("Connected");
+      await expect(a.main.locator("#status")).toContainText("waiting");
+      await expect
+        .poll(() =>
+          a.main.evaluate(() =>
+            window.previousRoomPCs.every((pc) => pc.connectionState === "closed"),
+          ),
+        )
+        .toBe(true);
+      await expect
+        .poll(() => b.main.locator("#remote-screen").evaluate((v) => v.srcObject === null))
+        .toBe(true);
+      assert.deepEqual(await a.main.evaluate(() => window.mediaRequests), { audio: 1, display: 1 });
+      await b.main.locator("#mic").click();
+      await request(b.main, "/api/rooms/accept", "POST", { code: browsed.room.code });
+      await expect(b.main.locator("#mic")).toHaveAttribute("aria-label", "Unmute microphone");
+      await expect(b.main.locator("#status")).toHaveText("Connected");
+      await expect
+        .poll(() => b.main.locator("#remote-screen").evaluate((v) => v.videoWidth))
+        .toBeGreaterThan(0);
+      await expect
+        .poll(() =>
+          b.main.evaluate(async () => {
+            for (const pc of window.testPCs.filter((p) => p.connectionState === "connected")) {
+              for (const stat of (await pc.getStats()).values())
+                if (
+                  stat.type === "inbound-rtp" &&
+                  stat.kind === "audio" &&
+                  stat.bytesReceived > 200
+                )
+                  return true;
+            }
+            return false;
+          }),
+        )
+        .toBe(true);
+      assert.deepEqual(await a.main.evaluate(() => window.mediaRequests), { audio: 1, display: 1 });
+      await b.main.locator("#mic").click();
+      await b.main.getByRole("navigation").getByRole("button", { name: "Pair mix" }).click();
       await a.main.getByRole("navigation").getByRole("button", { name: "Pair mix" }).click();
+      await expect(a.main.locator("#status")).toHaveText("Connected");
       const level = b.main.getByRole("slider", {
         name: "Voice volume for pair_alice",
         exact: true,

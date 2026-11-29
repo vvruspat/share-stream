@@ -4,6 +4,7 @@
 #include <mutex>
 
 namespace sharestream {
+struct Statistics;
 struct Participant {
     juce::String id, name, music;
     bool browser=false, mic=false, speaking=false;
@@ -16,6 +17,7 @@ public:
     ~ParticipantPresence() override;
     void activate();
     State state() const;
+    static juce::String musicStatus(const Statistics&, bool sending);
     static juce::String identity(const juce::String& token);
     static juce::String localToken(const juce::String& room);
 private:

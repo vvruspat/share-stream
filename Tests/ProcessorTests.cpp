@@ -225,6 +225,17 @@ static void invitationActions(Relay& relay) {
 int main(int argc,char** argv) {
     try {
         juce::ScopedJuceInitialiser_GUI gui;
+        {
+            sharestream::Statistics stats;
+            stats.running = true;
+            check(sharestream::ParticipantPresence::musicStatus(stats, true) == "connecting", "handshake in progress");
+            stats.relay = true;
+            check(sharestream::ParticipantPresence::musicStatus(stats, true) == "waiting-for-listeners", "ready sender without listeners");
+            stats.peer = true;
+            check(sharestream::ParticipantPresence::musicStatus(stats, true) == "sending", "sender has a listener");
+            stats.waitingForAudio = true;
+            check(sharestream::ParticipantPresence::musicStatus(stats, true) == "waiting-for-audio", "DAW is idle");
+        }
         if(argc==2 && std::string(argv[1])=="--resume-session") {
             Relay relay;
             Connection c;c.host="127.0.0.1";c.port=relay.port;c.code=newRoomCode();

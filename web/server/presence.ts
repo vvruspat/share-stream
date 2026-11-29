@@ -1,6 +1,6 @@
 import { MAX_PARTICIPANTS } from "../shared/protocol.js";
 import { createHash } from "node:crypto";
-import type { Participant, PresenceUpdate } from "../shared/presence.js";
+import { isMusicDetail, type Participant, type PresenceUpdate } from "../shared/presence.js";
 
 export const participantId = (token: string) =>
   createHash("sha256").update(token).digest("hex").slice(0, 32);
@@ -20,7 +20,10 @@ export class PresenceRegistry {
     const cutoff = this.now() - 8000;
     for (const [room, entries] of this.rooms) {
       for (const [id, entry] of entries) {
-        if (entry.pluginAt < cutoff) entry.music = null;
+        if (entry.pluginAt < cutoff) {
+          entry.music = null;
+          delete entry.musicDetail;
+        }
         if (entry.browserAt < cutoff) {
           entry.browser = entry.mic = entry.speaking = false;
         }
@@ -38,6 +41,7 @@ export class PresenceRegistry {
       !["plugin", "browser"].includes(m.source) ||
       typeof m.connected !== "boolean" ||
       (m.music !== undefined && ![null, "sending", "listening", "connecting"].includes(m.music)) ||
+      (m.musicDetail !== undefined && !isMusicDetail(m.musicDetail)) ||
       (m.name !== undefined && (typeof m.name !== "string" || m.name.length > 60)) ||
       (m.mic !== undefined && typeof m.mic !== "boolean") ||
       (m.speaking !== undefined && typeof m.speaking !== "boolean")
@@ -72,6 +76,8 @@ export class PresenceRegistry {
       if (m.source === "plugin") {
         entry.pluginAt = this.now();
         entry.music = m.connected ? m.music || "connecting" : null;
+        if (entry.music === "connecting" && m.musicDetail) entry.musicDetail = m.musicDetail;
+        else delete entry.musicDetail;
       } else {
         entry.browserAt = this.now();
         entry.browser = m.connected;

@@ -15,11 +15,24 @@ export function RoomMusic({
   code: string;
   roomName: string;
 }) {
-  const key = `sharestream:music:${account || "guest"}:${code}`;
-  const [enabled, setEnabled] = useState(() => localStorage.getItem(key) === "on");
-  const [db, setDb] = useState(() =>
-    Math.min(6, Math.max(-60, Number(localStorage.getItem(key + ":db")) || 0)),
+  const key = `sharestream:music:${account || "guest"}`;
+  const legacyKey = key + ":" + code;
+  const [enabled, setEnabled] = useState(
+    () => (localStorage.getItem(key) ?? localStorage.getItem(legacyKey)) === "on",
   );
+  const [db, setDb] = useState(() =>
+    Math.min(
+      6,
+      Math.max(
+        -60,
+        Number(localStorage.getItem(key + ":db") ?? localStorage.getItem(legacyKey + ":db")) || 0,
+      ),
+    ),
+  );
+  useEffect(() => {
+    localStorage.setItem(key, enabled ? "on" : "off");
+    localStorage.setItem(key + ":db", String(db));
+  }, [key, enabled, db]);
   const [output, setOutput] = useState(() => localStorage.getItem(outputKey) || "");
   const [status, setStatus] = useState("");
   const context = useRef<AudioContext | null>(null);
@@ -84,11 +97,13 @@ export function RoomMusic({
         next += buffer.duration;
       }
     }
-    void play().catch(() => {
-      if (live) {
+    void play().catch(async () => {
+      if (!live) return;
+      // A room switch can close the old IPC reader before React sees the new model.
+      const model = await bridge.model().catch(() => null);
+      if (live && (!model || (model.active === account && model.launch?.code === code))) {
         setStatus("Could not play the mix. Try listening again.");
         setEnabled(false);
-        localStorage.removeItem(key);
       }
     });
     return () => {
@@ -105,7 +120,7 @@ export function RoomMusic({
     void audio.setSinkId(output).catch(() => {
       if (context.current === audio && output) setOutput("");
     });
-  }, [output, enabled]);
+  }, [output, enabled, code]);
   return (
     <section className="room-music" aria-label={`DAW music in ${roomName}`}>
       <Button
@@ -116,7 +131,6 @@ export function RoomMusic({
           const next = !enabled;
           setEnabled(next);
           setStatus("");
-          localStorage.setItem(key, next ? "on" : "off");
         }}
       >
         <MusicalNoteIcon />
@@ -136,7 +150,6 @@ export function RoomMusic({
             onChange={(e) => {
               const next = Number(e.target.value);
               setDb(next);
-              localStorage.setItem(key + ":db", String(next));
               if (gain.current && context.current)
                 gain.current.gain.setTargetAtTime(
                   monitorGain(next),

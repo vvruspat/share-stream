@@ -8,7 +8,6 @@ import {
   UserPlusIcon,
   HashtagIcon,
   PlusIcon,
-  SpeakerWaveIcon,
 } from "@heroicons/react/24/outline";
 import { initials } from "../call/profile.js";
 import { RoomMusic } from "./RoomMusic.js";
@@ -18,7 +17,7 @@ import { Button, Select, MonitorSlider, TooltipProvider } from "../components/ui
 import { parseInvitation } from "../call/invitation.js";
 import { randomId } from "../call/crypto.js";
 import type { DesktopModel, DesktopVoiceSettings, DesktopWindow } from "../../shared/desktop.js";
-import type { Participant } from "../../shared/presence.js";
+import { participantMusicLabel, type Participant } from "../../shared/presence.js";
 
 const bridge = window.shareStreamDesktop!;
 const initial: DesktopModel = {
@@ -69,8 +68,7 @@ export function DesktopApp() {
 }
 function DesktopWorkspace({ model }: { model: DesktopModel }) {
   const [failure, setFailure] = useState("");
-  const [switching, setSwitching] = useState(false);
-  const selected = model.rooms.find((r) => r.code === model.musicRoomCode);
+  const selected = model.rooms.find((r) => r.code === model.launch?.code);
   const launch = model.launch;
   const musicRoom =
     selected ||
@@ -90,18 +88,6 @@ function DesktopWorkspace({ model }: { model: DesktopModel }) {
   );
   const user = model.accounts.find((a) => a.id === model.active);
   const open = (kind: DesktopWindow) => void bridge.openWindow(kind);
-  const joinSelected = async () => {
-    if (!selected) return;
-    setSwitching(true);
-    setFailure("");
-    try {
-      await bridge.selectRoom(selected.code);
-    } catch (error) {
-      setFailure((error as Error).message);
-    } finally {
-      setSwitching(false);
-    }
-  };
   return (
     <div className="chat-workspace">
       <aside className="chat-sidebar">
@@ -125,11 +111,11 @@ function DesktopWorkspace({ model }: { model: DesktopModel }) {
               key={r.id}
               variant="ghost"
               aria-current={selected?.id === r.id ? "page" : undefined}
-              title={`Open ${r.name} and route plug-in music here`}
+              title={`Open ${r.name}`}
               onClick={() => {
                 setFailure("");
                 void bridge
-                  .selectMusicRoom(model.active, r.code)
+                  .selectRoom(model.active, r.code)
                   .catch((error: Error) => setFailure(error.message));
               }}
             >
@@ -142,12 +128,7 @@ function DesktopWorkspace({ model }: { model: DesktopModel }) {
           <AdjustmentsHorizontalIcon /> Manage rooms
         </Button>
         {musicRoom && (
-          <RoomMusic
-            key={model.active + ":" + musicRoom.code}
-            account={model.active}
-            code={musicRoom.code}
-            roomName={musicRoom.name}
-          />
+          <RoomMusic account={model.active} code={musicRoom.code} roomName={musicRoom.name} />
         )}
         <div className="chat-profile">
           <Button variant="ghost" onClick={() => open("account")}>
@@ -171,21 +152,7 @@ function DesktopWorkspace({ model }: { model: DesktopModel }) {
         <div className={`chat-columns${selected && launch ? " with-call" : ""}`}>
           {selected ? (
             <div className="chat-thread">
-              <RoomChat
-                key={selected.id}
-                account={model.active}
-                room={selected}
-                activeCall={selected.code === launch?.code}
-              />
-              {selected.code !== launch?.code && (
-                <Button
-                  className="join-voice"
-                  disabled={switching}
-                  onClick={() => void joinSelected()}
-                >
-                  <SpeakerWaveIcon /> {launch ? "Switch voice to this room" : "Join voice & screen"}
-                </Button>
-              )}
+              <RoomChat key={selected.id} account={model.active} room={selected} />
             </div>
           ) : (
             !launch && (
@@ -204,13 +171,12 @@ function DesktopWorkspace({ model }: { model: DesktopModel }) {
           {launch && (
             <div className="desktop-main call-column">
               <Session
-                key={launch.code + launch.participant}
+                key={model.active ? (model.callSession ?? 0) : launch.code + launch.participant}
                 invite={invite}
                 token={launch.participant}
                 name={launch.name}
                 roomName={launch.roomName}
                 desktopAccount={model.active}
-                primaryRoom={!selected || selected.code === launch.code}
                 actions={
                   <div className="room-header-actions">
                     <Button variant="ghost" aria-label="Invite" onClick={() => open("invite")}>
@@ -418,7 +384,7 @@ function DesktopPanel({ model, kind }: { model: DesktopModel; kind: DesktopWindo
                 <Button
                   onClick={() =>
                     void run(async () => {
-                      await bridge.selectRoom(saved.code);
+                      await bridge.selectRoom(model.active, saved.code);
                       bridge.closeWindow();
                     })
                   }
@@ -580,7 +546,7 @@ function DesktopPanel({ model, kind }: { model: DesktopModel; kind: DesktopWindo
                 <div>
                   <strong>{person.name}</strong>
                   <p>
-                    {person.music ? `Music: ${person.music}` : "Voice only"} ·{" "}
+                    {participantMusicLabel(person)} ·{" "}
                     {person.speaking ? "Speaking" : person.mic ? "Mic on" : "Mic off"}
                   </p>
                 </div>
