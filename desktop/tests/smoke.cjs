@@ -282,13 +282,14 @@ test(
         username: "pair_bob",
         password: "123",
       });
+      await request(a.main, "/api/rooms", "POST", { code: "8".repeat(32), name: "Notes" });
       const created = await request(a.main, "/api/rooms", "POST", {
           code: "9".repeat(32),
           name: "Pair mix",
           host: "stream.whitesquirrel.digital",
           port: 48100,
         }),
-        room = created.rooms[0];
+        room = created.rooms.find((r) => r.code === "9".repeat(32));
       await request(a.main, `/api/rooms/${room.id}/invitations`, "POST", { username: "pair_bob" });
       await expect
         .poll(
@@ -324,6 +325,66 @@ test(
       await expect
         .poll(() => b.main.locator("#remote-screen").evaluate((video) => video.videoWidth))
         .toBeGreaterThan(0);
+      await a.main
+        .getByRole("textbox", { name: "Message", exact: true })
+        .fill("Bring the vocal up a little.");
+      await a.main.getByRole("button", { name: "Send message" }).click();
+      await b.main.getByText("Bring the vocal up a little.", { exact: true }).waitFor();
+      await a.main.getByRole("navigation").getByRole("button", { name: "Notes" }).click();
+      await a.main.getByRole("heading", { name: "Notes", level: 1 }).waitFor();
+      assert.equal(await a.main.getByText("Bring the vocal up a little.").count(), 0);
+      await expect(a.main.locator("#status")).toHaveText("Connected");
+      await a.main.getByRole("navigation").getByRole("button", { name: "Pair mix" }).click();
+      const level = b.main.getByRole("slider", {
+        name: "Voice volume for pair_alice",
+        exact: true,
+      });
+      await level.waitFor();
+      const c = await launch(environment("charlie"));
+      await request(c.main, "/api/accounts/register", "POST", {
+        username: "mix_charlie",
+        password: "123",
+      });
+      await request(c.main, "/api/rooms/accept", "POST", { code: room.code });
+      await expect(c.main.locator("#status")).toHaveText("Connected");
+      await c.main.locator("#mic").click();
+      const otherLevel = b.main.getByRole("slider", { name: "Voice volume for mix_charlie" });
+      await otherLevel.waitFor();
+      const rms = (selector = "#voice") =>
+        b.main.locator(selector).evaluate(async (element) => {
+          const context = new AudioContext(),
+            analyser = context.createAnalyser();
+          try {
+            context.createMediaStreamSource(element.srcObject).connect(analyser);
+            const silent = context.createGain();
+            silent.gain.value = 0;
+            analyser.connect(silent).connect(context.destination);
+            await context.resume();
+            await new Promise((resolve) => setTimeout(resolve, 150));
+            const samples = new Float32Array(analyser.fftSize);
+            analyser.getFloatTimeDomainData(samples);
+            return Math.sqrt(
+              samples.reduce((sum, sample) => sum + sample * sample, 0) / samples.length,
+            );
+          } finally {
+            await context.close();
+          }
+        });
+      await expect.poll(rms).toBeGreaterThan(0.01);
+      const secondOutput = 'audio[id^="voice-"]:not([id$="-source"])';
+      await expect.poll(() => rms(secondOutput)).toBeGreaterThan(0.01);
+      await level.fill("0");
+      await expect(otherLevel).toHaveValue("100");
+      await expect.poll(() => rms(secondOutput)).toBeGreaterThan(0.01);
+      await expect.poll(rms).toBeLessThan(0.00001);
+      await level.fill("75");
+      await expect.poll(rms).toBeGreaterThan(0.01);
+      await b.main
+        .getByRole("textbox", { name: "Message", exact: true })
+        .fill("Got it. Let's listen from the chorus.");
+      await b.main.getByRole("button", { name: "Send message" }).click();
+      await a.main.getByText("Got it. Let's listen from the chorus.", { exact: true }).waitFor();
+      await b.main.screenshot({ path: join(root, "build/room-conversation-preview.png") });
       await request(a.main, `/api/rooms/${room.id}`, "PATCH", { name: "Album session" });
       await b.main.getByRole("heading", { name: "Album session", exact: true, level: 1 }).waitFor();
       await b.main.locator("#leave").click();
@@ -341,6 +402,10 @@ test(
         .getByRole("heading", { name: "Album session", exact: true, level: 1 })
         .waitFor();
       await expect(reopened.main.locator("#status")).toHaveText("Connected");
+      await reopened.main.getByText("Bring the vocal up a little.", { exact: true }).waitFor();
+      await expect(
+        reopened.main.getByRole("slider", { name: "Voice volume for pair_alice" }),
+      ).toHaveValue("75");
       assert.equal(
         (await reopened.main.evaluate(() => window.shareStreamDesktop.model())).launch.code,
         room.code,

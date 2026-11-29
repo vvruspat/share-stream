@@ -6,7 +6,11 @@ import {
   UserGroupIcon,
   MusicalNoteIcon,
   UserPlusIcon,
+  HashtagIcon,
+  PlusIcon,
+  SpeakerWaveIcon,
 } from "@heroicons/react/24/outline";
+import { RoomChat } from "./RoomChat.js";
 import { Session } from "../App.js";
 import { Button, Select, MonitorSlider, TooltipProvider } from "../components/ui/index.js";
 import { parseInvitation } from "../call/invitation.js";
@@ -58,6 +62,25 @@ function useModel() {
 }
 export function DesktopApp() {
   const model = useModel();
+  if (bridge.window !== "main") return <DesktopPanel model={model} kind={bridge.window} />;
+  return <DesktopWorkspace key={model.active} model={model} />;
+}
+function DesktopWorkspace({ model }: { model: DesktopModel }) {
+  const [browse, setBrowse] = useState("");
+  const [failure, setFailure] = useState("");
+  const [switching, setSwitching] = useState(false);
+  useEffect(
+    () =>
+      bridge.onCommand((command) => {
+        if (command === "join") setBrowse("");
+      }),
+    [],
+  );
+  const selected =
+    model.rooms.find((r) => r.id === browse) ||
+    model.rooms.find((r) => r.code === model.launch?.code) ||
+    model.rooms[0];
+  const launch = model.launch;
   const invite = useMemo(
     () =>
       model.launch
@@ -69,73 +92,138 @@ export function DesktopApp() {
         : null,
     [model.launch?.code, model.launch?.host, model.launch?.port],
   );
-  if (bridge.window !== "main") return <DesktopPanel model={model} kind={bridge.window} />;
   const user = model.accounts.find((a) => a.id === model.active);
   const open = (kind: DesktopWindow) => void bridge.openWindow(kind);
-  const actions = (
-    <div className="room-header-actions">
-      <Button onClick={() => open("rooms")}>
-        <MusicalNoteIcon /> Rooms
-      </Button>
-      {model.launch && (
-        <Button onClick={() => open("invite")}>
-          <UserPlusIcon /> Invite
-        </Button>
-      )}
-      <Button aria-label="Invitations" onClick={() => open("notifications")}>
-        <BellIcon />
-        {model.invitations.length || ""}
-      </Button>
-      <Button aria-label="Participants window" onClick={() => open("participants")}>
-        <UserGroupIcon />
-      </Button>
-      <Button aria-label="Audio settings window" onClick={() => open("settings")}>
-        <Cog6ToothIcon />
-      </Button>
-      <Button onClick={() => open("account")}>
-        <UserCircleIcon />
-        {user?.username || "Sign in"}
-      </Button>
-    </div>
-  );
-  const launch = model.launch;
+  const joinSelected = async () => {
+    if (!selected) return;
+    setSwitching(true);
+    setFailure("");
+    try {
+      await bridge.selectRoom(selected.code);
+    } catch (error) {
+      setFailure((error as Error).message);
+    } finally {
+      setSwitching(false);
+    }
+  };
   return (
-    <div className="desktop-main">
-      {model.error && (
-        <p className="directory-banner directory-error" role="alert">
-          {model.error}
-        </p>
-      )}
-      {launch ? (
-        <Session
-          key={`${model.active}:${launch.code}:${launch.participant}`}
-          invite={invite}
-          token={launch.participant}
-          name={launch.name}
-          roomName={launch.roomName}
-          actions={actions}
-        />
-      ) : (
-        <main>
-          <header className="page-header">
-            <h1>
-              Share Stream <span>/ Chat</span>
-            </h1>
-            {actions}
-          </header>
-          <section className="desktop-welcome">
-            <MusicalNoteIcon />
-            <h2>A little closer to the mix.</h2>
-            <p>Open Voice & screen from your plugin, or choose a room here.</p>
-            <Button onClick={() => open(user ? "rooms" : "account")}>
-              {user ? "Choose a room" : "Sign in"}
+    <div className="chat-workspace">
+      <aside className="chat-sidebar">
+        <div className="chat-brand">
+          <MusicalNoteIcon />
+          Share Stream
+        </div>
+        <div className="sidebar-heading">
+          <h2>Rooms</h2>
+          <Button
+            variant="ghost"
+            aria-label="Create room"
+            onClick={() => open(user ? "create" : "account")}
+          >
+            <PlusIcon />
+          </Button>
+        </div>
+        <nav aria-label="Room conversations">
+          {model.rooms.map((r) => (
+            <Button
+              key={r.id}
+              variant="ghost"
+              aria-current={selected?.id === r.id ? "page" : undefined}
+              onClick={() => setBrowse(r.id)}
+            >
+              <HashtagIcon />
+              <span>{r.name}</span>
             </Button>
-            <Button variant="ghost" onClick={() => open("join")}>
-              Enter invitation code
-            </Button>
-          </section>
-        </main>
-      )}
+          ))}
+        </nav>
+        <Button variant="ghost" onClick={() => open(user ? "rooms" : "account")}>
+          Manage rooms
+        </Button>
+        <div className="chat-profile">
+          <Button variant="ghost" onClick={() => open("account")}>
+            <UserCircleIcon />
+            {user?.username || "Sign in"}
+          </Button>
+          <Button variant="ghost" aria-label="Invitations" onClick={() => open("notifications")}>
+            <BellIcon />
+            {model.invitations.length || ""}
+          </Button>
+        </div>
+      </aside>
+      <div className="chat-content">
+        {(failure || model.error) && (
+          <p className="chat-error" role="alert">
+            {failure || model.error}
+          </p>
+        )}
+        <div className={`chat-columns${selected && launch ? " with-call" : ""}`}>
+          {selected ? (
+            <div className="chat-thread">
+              <RoomChat key={selected.id} account={model.active} room={selected} />
+              {selected.code !== launch?.code && (
+                <Button
+                  className="join-voice"
+                  disabled={switching}
+                  onClick={() => void joinSelected()}
+                >
+                  <SpeakerWaveIcon /> {launch ? "Switch voice to this room" : "Join voice & screen"}
+                </Button>
+              )}
+            </div>
+          ) : (
+            !launch && (
+              <div className="desktop-welcome">
+                <MusicalNoteIcon />
+                <h1>Your rooms</h1>
+                <Button onClick={() => open(user ? "rooms" : "account")}>
+                  {user ? "Choose a room" : "Sign in"}
+                </Button>
+                <Button variant="ghost" onClick={() => open(user ? "join" : "account")}>
+                  Enter invitation code
+                </Button>
+              </div>
+            )
+          )}
+          {launch && (
+            <div className="desktop-main call-column">
+              <div className="call-heading">
+                <SpeakerWaveIcon />
+                Voice &amp; screen
+              </div>
+              <Session
+                key={launch.code + launch.participant}
+                invite={invite}
+                token={launch.participant}
+                name={launch.name}
+                roomName={launch.roomName}
+                desktopAccount={model.active}
+                actions={
+                  <div className="room-header-actions">
+                    <Button variant="ghost" aria-label="Invite" onClick={() => open("invite")}>
+                      <UserPlusIcon />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      aria-label="Participants window"
+                      onClick={() => open("participants")}
+                    >
+                      <UserGroupIcon />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      aria-label="Audio settings window"
+                      onClick={() => open("settings")}
+                    >
+                      <Cog6ToothIcon />
+                    </Button>
+                  </div>
+                }
+              />
+              {!user && <Button onClick={() => open("account")}>Sign in for room messages</Button>}
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

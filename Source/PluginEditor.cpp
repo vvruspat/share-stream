@@ -74,7 +74,7 @@ ShareStreamEditor::ShareStreamEditor(ShareStreamProcessor& p) : AudioProcessorEd
     participants.setComponentID("roster");participants.setTitle("Participants");participants.onClick=[this]{showParticipants();};
     accountMenu.setComponentID("account-menu");accountMenu.setTitle("Accounts");accountMenu.onClick=[this]{showAccountMenu();};
     collaboration.setComponentID("voice-screen");collaboration.onClick=[this]{openCollaboration();};
-    collaboration.setTooltip("Open the Chat app in this room. Microphone and screen stay off until you enable them.");
+    collaboration.setTooltip("Open messages, voice and screen sharing for this room in Share Stream Chat.");
     audioSettings.onClick=[this]{if(onAudioSettings)onAudioSettings();};
     for(auto* editor:{&server,&port,&room}) {
         content.addAndMakeVisible(editor);editor->setColour(juce::TextEditor::backgroundColourId,panel);editor->setColour(juce::TextEditor::textColourId,text);
@@ -175,11 +175,22 @@ void ShareStreamEditor::accountDialog(){
         safe->processor.stop();safe->processor.directory.request(result==2?"/api/accounts/register":"/api/accounts/login",juce::var(body));
     }),true);
 }
-void ShareStreamEditor::selectRoom(const juce::var& saved){
-    const bool resume=processor.statistics().running;
-    if(room.getText()!=saved["code"].toString())processor.stop();server.setText(saved["host"].toString(),false);port.setText(juce::String(static_cast<int>(saved["port"])),false);room.setText(saved["code"].toString(),false);saveConfiguration();
-    if(resume && !processor.statistics().running)processor.start();
-    notice="Room selected. Music and voice connect separately.";noticeTicks=100;
+void ShareStreamEditor::selectRoom(const juce::var& saved, bool connectMusic) {
+    const auto config = processor.configuration();
+    const auto host = saved["host"].toString();
+    const int udpPort = saved["port"];
+    const auto code = saved["code"].toString();
+    const bool resume = processor.statistics().running;
+    if (resume && (config.code != code.toStdString() || config.host != host.toStdString() || config.port != udpPort))
+        processor.stop();
+    server.setText(host, false);
+    port.setText(juce::String(udpPort), false);
+    room.setText(code, false);
+    saveConfiguration();
+    if ((connectMusic || resume) && !processor.statistics().running)
+        processor.start();
+    notice = connectMusic || resume ? juce::String() : "Room selected. Connect music when you are ready.";
+    noticeTicks = notice.isEmpty() ? 0 : 100;
 }
 void ShareStreamEditor::rememberRoom(){
     const auto c=processor.configuration();
@@ -235,14 +246,44 @@ void ShareStreamEditor::showAccountMenu() {
         safe->room.setText(sharestream::newRoomCode());safe->timerCallback();
     });
 }
+void ShareStreamEditor::chooseSavedRoom(const juce::String& accountId, const juce::String& roomId, bool connectMusic) {
+    const auto current = processor.directory.state();
+    // The account or membership can change while a JUCE popup is open.
+    if (current.user["id"].toString() != accountId) return;
+    if (auto* rooms = current.rooms.getArray()) {
+        for (const auto& saved : *rooms) {
+            if (saved["id"].toString() == roomId) {
+                selectRoom(saved, connectMusic);
+                return;
+            }
+        }
+    }
+}
 void ShareStreamEditor::showRoomPicker() {
-    const auto state=processor.directory.state();juce::PopupMenu menu;menu.addSectionHeader("Your rooms");
-    if(auto* list=state.rooms.getArray())for(int i=0;i<list->size();++i)menu.addItem(100+i,(*list)[i]["name"].toString(),!state.busy,(*list)[i]["code"].toString()==room.getText());
+    const auto state = processor.directory.state();
+    const auto accountId = state.user["id"].toString();
+    juce::PopupMenu menu, connectMenu;
+    juce::StringArray ids;
+    menu.addSectionHeader("Your rooms");
+    if (auto* rooms = state.rooms.getArray()) {
+        for (const auto& saved : *rooms) {
+            const int index = ids.size();
+            ids.add(saved["id"].toString());
+            const auto name = saved["name"].toString();
+            menu.addItem(100 + index, name, !state.busy, saved["code"].toString() == room.getText());
+            connectMenu.addItem(1000 + index, name, !state.busy);
+        }
+    }
+    if (!ids.isEmpty()) menu.addSubMenu("Connect music to", connectMenu);
     menu.addSeparator();menu.addItem(1,state.user.isObject()?"Create room":"Create guest room",!state.busy);menu.addItem(2,"Open invitation",!state.busy);
     if(!state.user.isObject())menu.addItem(3,"Sign in to save rooms",!state.busy);
-    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(roomPicker),[safe=juce::Component::SafePointer<ShareStreamEditor>(this),rooms=state.rooms.clone()](int choice){
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(roomPicker),[safe=juce::Component::SafePointer<ShareStreamEditor>(this),ids,accountId](int choice){
         if(!safe)return;
-        if(choice>=100){if(auto* list=rooms.getArray())if(choice-100<list->size())safe->selectRoom((*list)[choice-100]);}
+        if (choice >= 100) {
+            const bool connectMusic = choice >= 1000;
+            const int index = choice - (connectMusic ? 1000 : 100);
+            if (index < ids.size()) safe->chooseSavedRoom(accountId, ids[index], connectMusic);
+        }
         else if(choice==1)safe->performRoomAction(RoomAction::createRoom);
         else if(choice==2)safe->performRoomAction(RoomAction::joinRoom);
         else if(choice==3)safe->accountDialog();
@@ -287,7 +328,7 @@ void ShareStreamEditor::timerCallback(){
     roomPicker.setButtonText(title);roomPicker.setTooltip(title);roomPicker.setEnabled(!directory.busy);roomMenu.setEnabled(!directory.busy);invite.setEnabled(!directory.busy);
     directoryStatus.setText(directory.error.isNotEmpty()?directory.error:directory.notice,juce::dontSendNotification);
     directoryStatus.setColour(juce::Label::textColourId,directory.error.isNotEmpty()?juce::Colour(0xffffb19a):muted);
-    collaboration.setButtonText("Voice & screen");collaboration.setEnabled(!directory.busy);
+    collaboration.setEnabled(!directory.busy);
     const auto u=updater->state();update.setButtonText(u.available?"Update available":"Updates");update.setTooltip(u.text);update.setEnabled(!u.busy);
     if(u.ready && updater->launch(processor.standalone())){
 #if JUCE_MAC || JUCE_WINDOWS

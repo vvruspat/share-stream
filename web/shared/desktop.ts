@@ -1,4 +1,4 @@
-import type { Account, SavedRoom, RoomInvitation } from "./directory.js";
+import type { Account, SavedRoom, RoomInvitation, MessagePage } from "./directory.js";
 import type { Participant, PresenceUpdate } from "./presence.js";
 export type DesktopWindow =
   | "rooms"
@@ -32,6 +32,13 @@ export interface DesktopBridge {
   readonly window: "main" | DesktopWindow;
   model(): Promise<DesktopModel>;
   request(path: string, method?: string, body?: unknown): Promise<DesktopModel>;
+  messages(
+    account: string,
+    room: string,
+    direction?: "before" | "after",
+    cursor?: number,
+  ): Promise<MessagePage>;
+  postMessage(account: string, room: string, clientId: string, text: string): Promise<void>;
   selectAccount(id: string): Promise<void>;
   selectRoom(code: string): Promise<void>;
   openWindow(kind: DesktopWindow): Promise<void>;

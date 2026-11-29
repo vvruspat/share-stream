@@ -122,7 +122,7 @@ function show(kind: "main" | DesktopWindow): BrowserWindow {
     return existing;
   }
   const window = new BrowserWindow({
-    title: kind === "main" ? "Share Stream / Voice & screen" : `Share Stream / ${kind}`,
+    title: kind === "main" ? "Share Stream Chat" : `Share Stream / ${kind}`,
     width: kind === "main" ? 1180 : 560,
     height: kind === "main" ? 820 : 650,
     minWidth: kind === "main" ? 640 : 420,
@@ -294,6 +294,14 @@ else {
       ipcMain.handle("sharestream:request", async (event, path, method, body) => {
         trusted(event);
         return directory.request(path, method, body);
+      });
+      ipcMain.handle("sharestream:messages", (event, account, room, direction, cursor) => {
+        trusted(event);
+        return directory.messages(account, room, direction, cursor);
+      });
+      ipcMain.handle("sharestream:post-message", (event, account, room, clientId, text) => {
+        trusted(event);
+        return directory.postMessage(account, room, clientId, text);
       });
       ipcMain.handle("sharestream:account", async (event, id) => {
         trusted(event);

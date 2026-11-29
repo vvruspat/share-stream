@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { EventEmitter } from "node:events";
 import type {
   Account,
+  MessagePage,
   SavedAccount,
   SavedRoom,
   RoomInvitation,
@@ -74,6 +75,8 @@ export class DesktopDirectory extends EventEmitter {
       redirect: "error",
     });
     const data = (await response.json()) as {
+      messages?: MessagePage["messages"];
+      more?: boolean;
       error?: string;
       user?: Account;
       token?: string;
@@ -217,6 +220,52 @@ export class DesktopDirectory extends EventEmitter {
       this.changed();
     }
     return this.model;
+  }
+  private async chatCredential(account: string, room: string) {
+    await this.syncLocal();
+    if (
+      !this.credential() ||
+      account !== this.model.active ||
+      !/^[a-f0-9]{64}$/.test(room) ||
+      !this.model.rooms.some((saved) => saved.id === room)
+    )
+      throw new Error("Select a room from your account.");
+    return this.credential();
+  }
+  async messages(
+    account: string,
+    room: string,
+    direction?: string,
+    cursor?: number,
+  ): Promise<MessagePage> {
+    const token = await this.chatCredential(account, room);
+    let query = "";
+    if (direction !== undefined || cursor !== undefined) {
+      if (
+        (direction !== "before" && direction !== "after") ||
+        !Number.isSafeInteger(cursor) ||
+        !cursor ||
+        cursor < 1
+      )
+        throw new Error("Invalid message cursor.");
+      query = `?${direction}=${cursor}`;
+    }
+    const data = await this.api(`/api/rooms/${room}/messages${query}`, "GET", undefined, token);
+    if (this.model.active !== account || !Array.isArray(data.messages))
+      throw new Error("Could not read room messages.");
+    return { messages: data.messages, more: !!data.more };
+  }
+  async postMessage(account: string, room: string, clientId: string, text: string) {
+    const token = await this.chatCredential(account, room);
+    if (
+      typeof text !== "string" ||
+      !text.trim() ||
+      text.length > 2000 ||
+      typeof clientId !== "string" ||
+      !/^[a-f0-9]{32}$/.test(clientId)
+    )
+      throw new Error("Enter a message of up to 2,000 characters.");
+    await this.api(`/api/rooms/${room}/messages`, "POST", { text, clientId }, token);
   }
   async selectAccount(id: string) {
     if (id === this.model.active) return;

@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { createHmac, timingSafeEqual, randomBytes } from "node:crypto";
 import { WebSocketServer, WebSocket } from "ws";
-import { PresenceRegistry } from "./presence.js";
+import { PresenceRegistry, participantId } from "./presence.js";
 import { Directory, DirectoryError } from "./directory.js";
 import {
   WEB_VERSION,
@@ -148,13 +148,17 @@ export function createService({
         const ip = req.socket.remoteAddress || "unknown";
         // Eight native clients and their browser companions can share one NAT.
         // Session polling has its own budget alongside the existing room poll.
-        const key = `${auth ? "auth" : req.url.startsWith("/api/browser/") ? "browser" : "rooms"}:${ip}`;
+        const chat =
+          /^\/api\/rooms\/([a-f0-9]{64})\/messages(?:\?(before|after)=([1-9]\d{0,15}))?$/.exec(
+            req.url,
+          );
+        const key = `${chat ? (req.method === "GET" ? "chat-read" : "chat-write") : auth ? "auth" : req.url.startsWith("/api/browser/") ? "browser" : "rooms"}:${ip}`;
         const previous = directoryRates.get(key),
           now = Date.now();
         const rate =
           !previous || now - previous.start >= 60000 ? { start: now, count: 0 } : previous;
         directoryRates.set(key, rate);
-        if (++rate.count > (auth ? 20 : 240))
+        if (++rate.count > (auth ? 20 : chat && req.method === "GET" ? 1200 : 240))
           throw new DirectoryError("Too many requests. Try again shortly.", 429);
         let body: Record<string, unknown> = {};
         if (req.method === "POST" || req.method === "PATCH") {
@@ -164,7 +168,8 @@ export function createService({
           let raw = "";
           for await (const chunk of req) {
             raw += String(chunk);
-            if (raw.length > 4096) throw new DirectoryError("Request too large.", 413);
+            if (raw.length > (chat ? 16384 : 4096))
+              throw new DirectoryError("Request too large.", 413);
           }
           const value: unknown = JSON.parse(raw);
           if (!record(value) || Array.isArray(value)) throw new DirectoryError("Invalid request.");
@@ -236,6 +241,22 @@ export function createService({
           throw new DirectoryError("Sign in to your account.", 401);
         if (!token && req.method !== "GET") checkBrowserMutation();
         const user = token ? directory.user(token) : directory.browserUser(browserToken, accountId);
+        if (chat) {
+          const [, room, direction, value] = chat;
+          if (req.method === "POST" && !direction) {
+            directory.postMessage(user, room, body);
+            reply(200, { ok: true });
+          } else if (req.method === "GET") {
+            const cursor = value ? Number(value) : undefined;
+            if (cursor !== undefined && !Number.isSafeInteger(cursor))
+              throw new DirectoryError("Invalid message cursor.");
+            reply(
+              200,
+              directory.messages(user, room, direction === "after" ? "after" : "before", cursor),
+            );
+          } else throw new DirectoryError("Not found.", 404);
+          return;
+        }
         let selected: string | undefined;
         if (req.url === "/api/accounts/logout" && req.method === "POST") directory.logout(token);
         else if (
@@ -458,11 +479,17 @@ export function createService({
           clearTimeout(deadline);
           send(ws, {
             type: "welcome",
+            participants: Object.fromEntries(
+              [...members]
+                .filter(([peer]) => peer !== id)
+                .map(([peer, entry]) => [peer, participantId(entry.resume)]),
+            ),
             peers: [...members.keys()].filter((p) => p !== id),
             iceServers: iceServers(turnSecret, turnHost, id),
           });
           for (const [other, entry] of members)
-            if (other !== id) send(entry.ws, { type: "peer", id });
+            if (other !== id)
+              send(entry.ws, { type: "peer", id, participant: participantId(m.resume) });
           return;
         }
         if (!id || rooms.get(room)?.get(id)?.ws !== ws) return;

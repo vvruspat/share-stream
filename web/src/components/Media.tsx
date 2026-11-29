@@ -8,6 +8,7 @@ export function VoicePlayer({
   id = "voice",
   stream,
   gainDb,
+  level = 1,
   output,
   onPeaks,
   onError,
@@ -15,6 +16,7 @@ export function VoicePlayer({
   id?: string;
   stream: MediaStream | null;
   gainDb: number;
+  level?: number;
   output: string;
   onPeaks: (peaks: StereoPeaks) => void;
   onError: (error: unknown) => void;
@@ -22,6 +24,8 @@ export function VoicePlayer({
   const ref = useRef<HTMLAudioElement | null>(null);
   const sourceRef = useRef<HTMLAudioElement | null>(null);
   const playback = useRef<VoicePlayback | null>(null);
+  const latestLevel = useRef(level);
+  latestLevel.current = level;
   const latestGain = useRef(gainDb);
   latestGain.current = gainDb;
   const [needsPlay, setNeedsPlay] = useState(false);
@@ -47,7 +51,7 @@ export function VoicePlayer({
     if (!stream) return;
     let player: VoicePlayback;
     try {
-      player = new VoicePlayback(stream, latestGain.current);
+      player = new VoicePlayback(stream, latestGain.current, latestLevel.current);
     } catch (error) {
       onError(error);
       return;
@@ -88,8 +92,8 @@ export function VoicePlayer({
     };
   }, [stream, onPeaks, onError, play]);
   useEffect(() => {
-    playback.current?.setGainDb(gainDb);
-  }, [gainDb]);
+    playback.current?.setGainDb(gainDb, level);
+  }, [gainDb, level]);
   useEffect(() => {
     if (ref.current?.setSinkId) void ref.current.setSinkId(output).catch(onError);
   }, [output, onError]);
@@ -115,12 +119,14 @@ export function VoicePlayer({
 type VoicePeers = { id: string; voice: MediaStream | null }[];
 export function RoomVoices({
   peers,
+  levelsByPeer,
   gainDb,
   output,
   onPeaks,
   onError,
 }: {
   peers: VoicePeers;
+  levelsByPeer?: Record<string, number>;
   gainDb: number;
   output: string;
   onPeaks: (peaks: StereoPeaks) => void;
@@ -146,6 +152,7 @@ export function RoomVoices({
         key="primary"
         peer={voices[0] || { id: "primary", voice: null }}
         id="voice"
+        level={levelsByPeer?.[voices[0]?.id]}
         gainDb={gainDb}
         output={output}
         report={report}
@@ -156,6 +163,7 @@ export function RoomVoices({
           key={peer.id}
           peer={peer}
           id={`voice-${peer.id}`}
+          level={levelsByPeer?.[peer.id]}
           gainDb={gainDb}
           output={output}
           report={report}
@@ -168,6 +176,7 @@ export function RoomVoices({
 
 function RoomVoice({
   peer,
+  level,
   id,
   gainDb,
   output,
@@ -175,6 +184,7 @@ function RoomVoice({
   onError,
 }: {
   peer: VoicePeers[number];
+  level?: number;
   id: string;
   gainDb: number;
   output: string;
@@ -187,6 +197,7 @@ function RoomVoice({
     <VoicePlayer
       id={id}
       stream={peer.voice}
+      level={level}
       gainDb={gainDb}
       output={output}
       onPeaks={onPeaks}

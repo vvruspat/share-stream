@@ -216,3 +216,46 @@ test("three-character passwords accept spaces and Unicode; declined invitations 
     directory.close();
   }
 });
+
+test("room messages survive restart, keep author and order, and are accessible only after joining", async () => {
+  const path = await mkdtemp(join(tmpdir(), "share-stream-messages-"));
+  let db = new Directory(path);
+  try {
+    const a = (await db.authenticate({ username: "author", password }, true)).user;
+    const b = (await db.authenticate({ username: "reader", password }, true)).user;
+    const room = db.save(a, { code }, true);
+    const post = { clientId: "a".repeat(32), text: "unique message for the mix" };
+    db.manage(a, room, { username: b.username }, true);
+    assert.throws(() => db.messages(b, room, "before"), /cannot open/);
+    assert.throws(() => db.postMessage(b, room, post), /cannot open/);
+    db.postMessage(a, room, post);
+    db.postMessage(a, room, post);
+    assert.throws(() => db.postMessage(a, room, { ...post, text: "different" }), /already used/);
+    assert.throws(() => db.postMessage(a, room, { ...post, text: " " }), /required/);
+    db.respondToInvitation(b, db.invitations(b)[0].id, true);
+    for (let n = 1; n <= 60; n++)
+      db.postMessage(b, room, { clientId: n.toString(16).padStart(32, "0"), text: String(n) });
+    db.close();
+    db = new Directory(path);
+    const latest = db.messages(a, room, "before");
+    assert.equal(latest.more, true);
+    assert.equal(latest.messages.length, 50);
+    assert.equal(latest.messages[0].text, "11");
+    const earlier = db.messages(b, room, "before", latest.messages[0].id);
+    assert.equal(earlier.more, false);
+    assert.equal(earlier.messages.length, 11);
+    assert.deepEqual(earlier.messages[0].author, a);
+    assert.equal(earlier.messages[0].text, post.text);
+    assert.deepEqual(
+      db.messages(b, room, "after", earlier.messages[10].id).messages,
+      latest.messages,
+    );
+    assert.equal(
+      (await readFile(join(path, "directory.sqlite"))).includes(Buffer.from(post.text)),
+      false,
+    );
+  } finally {
+    db.close();
+    await rm(path, { recursive: true, force: true });
+  }
+});

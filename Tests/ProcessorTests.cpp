@@ -263,6 +263,7 @@ int main(int argc,char** argv) {
             std::cout<<"PASS: native login saved for the desktop\n";return 0;
         }
         if(argc==4 && std::string(argv[1])=="--directory-probe") {
+            Relay roomRelay;
             auto body=[](std::initializer_list<std::pair<juce::String,juce::var>> fields){auto* object=new juce::DynamicObject;for(const auto& field:fields)object->setProperty(field.first,field.second);return juce::var(object);};
             const auto password=juce::SystemStats::getEnvironmentVariable("SHARE_STREAM_TEST_PASSWORD",{});
             juce::String code;
@@ -272,7 +273,7 @@ int main(int argc,char** argv) {
                 directory.request("/api/accounts/login",body({{"username",juce::String(argv[2])},{"password",password}}));
                 wait([&]{return !directory.state().busy && directory.state().user["username"].toString()==argv[2];});
                 code=newRoomCode();
-                directory.request("/api/rooms",body({{"code",code},{"name","Native room"}}));
+                directory.request("/api/rooms",body({{"code",code},{"name","Native room"},{"host","127.0.0.1"},{"port",roomRelay.port}}));
                 wait([&]{return !directory.state().busy && directory.state().selected.isObject();});
                 auto saved=directory.state().selected;const auto id=saved["id"].toString();
                 check(saved["code"].toString()==code && static_cast<bool>(saved["owner"]),"native client creates a persistent room");
@@ -287,6 +288,22 @@ int main(int argc,char** argv) {
                 directory.request("/api/invitations/"+directory.state().invitations[0]["id"].toString()+"/accept");
                 wait([&]{return !directory.state().busy && directory.state().rooms.size()==1;});
                 check(directory.participant(code).isNotEmpty() && directory.participant(code)!=participant,"different accounts have separate room identities");
+                {
+                    ShareStreamProcessor plugin;
+                    plugin.prepareToPlay(48000, 128);
+                    wait([&]{ return plugin.directory.state().rooms.size() == 1; });
+                    const auto member = plugin.directory.state().user["id"].toString();
+                    std::unique_ptr<ShareStreamEditor> editor(static_cast<ShareStreamEditor*>(plugin.createEditor()));
+                    const auto original = plugin.configuration();
+                    editor->chooseSavedRoom(member, "not a member room", true);
+                    editor->chooseSavedRoom("previous account", id, true);
+                    check(!plugin.statistics().running && plugin.configuration().code == original.code, "stale or inaccessible room selections cannot start music");
+                    editor->chooseSavedRoom(member, id, true);
+                    wait([&]{ return plugin.statistics().relay; });
+                    check(plugin.configuration().code == code.toStdString() && plugin.configuration().role == original.role, "room picker connects music in the member's chosen room and role");
+                    check(AccountStore::read()["room"]["code"] == code, "selected plugin room is ready for Chat");
+                    plugin.stop();
+                }
                 directory.select(1);
                 wait([&]{return !directory.state().busy && directory.state().user["username"].toString()==argv[2];});
                 check(directory.participant(code)==participant,"switching back restores the original room identity");

@@ -54,14 +54,48 @@ export function Session({
   name: accountName,
   roomName,
   actions,
+  desktopAccount,
 }: {
   invite: Invitation | null;
   token: string;
   name?: string;
   roomName?: string;
   actions?: ReactNode;
+  desktopAccount?: string;
 }) {
   const { call, state, remotes, localScreen, error, run } = useCall(token);
+  const desktop = desktopAccount !== undefined;
+  const volumeKey = `sharestream:voice-levels:${desktopAccount || "guest"}`;
+  const [levels, setLevels] = useState<Record<string, number>>(() => {
+    if (!desktop) return {};
+    try {
+      const saved = JSON.parse(localStorage.getItem(volumeKey) || "{}");
+      return Object.fromEntries(
+        Object.entries(saved).filter((entry): entry is [string, number] => {
+          const [key, v] = entry;
+          return (
+            /^[a-f0-9]{32}$/.test(key) &&
+            typeof v === "number" &&
+            Number.isFinite(v) &&
+            v >= 0 &&
+            v <= 200
+          );
+        }),
+      );
+    } catch {
+      return {};
+    }
+  });
+  const volumeFor = (peer: string) => levels[call.participantIds.get(peer) || peer] ?? 100;
+  const changeVolume = (peer: string, percent: number) => {
+    const next = { ...levels, [call.participantIds.get(peer) || peer]: percent };
+    setLevels(next);
+    try {
+      localStorage.setItem(volumeKey, JSON.stringify(next));
+    } catch {
+      /* Session-only volume. */
+    }
+  };
   const [watching, setWatching] = useState("");
   const screens = remotes.filter((p) => p.screen && p.media.screen);
   const viewed = screens.find((p) => p.id === watching) || screens[0];
@@ -302,7 +336,11 @@ export function Session({
       <main>
         <header className="page-header">
           <div>
-            <h1>{roomName || (invite ? "Voice & screen" : "Your rooms")}</h1>
+            {desktop ? (
+              <h2>{roomName || "Voice room"}</h2>
+            ) : (
+              <h1>{roomName || (invite ? "Voice & screen" : "Your rooms")}</h1>
+            )}
             <span
               id="status"
               className={`status-badge ${state.state.startsWith("Connected") ? "is-connected" : ""}`}
@@ -314,14 +352,16 @@ export function Session({
           </div>
           {actions}
         </header>
-        <div className="music-context">
-          <span>Music streams through the plugin</span>
-          <span className="small">
-            {roster.participants.find((p) => p.music === "sending")?.name
-              ? `${roster.participants.find((p) => p.music === "sending")!.name} is sending music`
-              : "Voice & screen"}
-          </span>
-        </div>
+        {!desktop && (
+          <div className="music-context">
+            <span>Music streams through the plugin</span>
+            <span className="small">
+              {roster.participants.find((p) => p.music === "sending")?.name
+                ? `${roster.participants.find((p) => p.music === "sending")!.name} is sending music`
+                : "Voice & screen"}
+            </span>
+          </div>
+        )}
         {screens.length > 1 && (
           <Select
             id="screen-select"
@@ -540,7 +580,39 @@ export function Session({
           </div>
         </ScreenStage>
         {(viewed || localScreen) && <div className="screen-participants">{participants}</div>}
+        {desktop && call.members.size > 0 && (
+          <section className="voice-mix" aria-label="Voice mix">
+            <h3>Voice mix</h3>
+            {[...call.members].map((peer) => {
+              const id = call.participantIds.get(peer);
+              const name =
+                roster.participants.find((p) => p.id === id)?.name ||
+                `Participant ${peer.slice(0, 4)}`;
+              return (
+                <label key={peer}>
+                  <span>{name}</span>
+                  <output>{volumeFor(peer)}%</output>
+                  <input
+                    type="range"
+                    aria-label={`Voice volume for ${name}`}
+                    min={0}
+                    max={200}
+                    step={1}
+                    value={volumeFor(peer)}
+                    onChange={(e) => changeVolume(peer, Number(e.target.value))}
+                    onDoubleClick={() => changeVolume(peer, 100)}
+                  />
+                </label>
+              );
+            })}
+          </section>
+        )}
         <RoomVoices
+          levelsByPeer={
+            desktop
+              ? Object.fromEntries(remotes.map((p) => [p.id, volumeFor(p.id) / 100]))
+              : undefined
+          }
           peers={remotes}
           gainDb={volumeDb}
           output={output}

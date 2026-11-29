@@ -19,6 +19,7 @@ public:
     std::function<void()> onAudioSettings;
     enum class RoomAction { copyInvite, pasteInvite, createRoom, saveRoom, renameRoom, inviteUser, joinRoom };
     void performRoomAction(RoomAction);
+    void chooseSavedRoom(const juce::String& accountId, const juce::String& roomId, bool connectMusic);
 private:
     struct Content final : juce::Component {
         std::function<void(juce::Graphics&)> draw;
@@ -36,7 +37,7 @@ private:
     void joinSession();
     void accountDialog();
     void roomDialog(int action);
-    void selectRoom(const juce::var&);
+    void selectRoom(const juce::var&, bool connectMusic = false);
     void rememberRoom();
     void showAccountMenu();
     void showRoomMenu(bool inviteOnly=false);
@@ -51,7 +52,7 @@ private:
     juce::TextButton send {"Send music"}, receive {"Listen"}, connect {"Start sending"};
     juce::TextButton newRoom {"New code"}, paste {"Paste invite"};
     juce::TextButton audioSettings {"Audio output..."}, settings {"Audio & connection settings"};
-    juce::TextButton collaboration {"Voice & screen"}, update {"Updates"};
+    juce::TextButton collaboration {"Open room chat"}, update {"Updates"};
     juce::TextButton accountMenu {"Sign in"}, roomMenu {"..."}, roomPicker {"Choose a room"}, invite {"Invite"}, participants {"Participants"};
     juce::TextButton notifications {"Invitations"};
     juce::SharedResourcePointer<sharestream::Updater> updater;

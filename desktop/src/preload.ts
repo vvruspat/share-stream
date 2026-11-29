@@ -19,6 +19,8 @@ const bridge: DesktopBridge = {
   model: () => ipcRenderer.invoke("sharestream:model"),
   request: (path, method = "GET", body) =>
     ipcRenderer.invoke("sharestream:request", path, method, body),
+  messages: (...args) => ipcRenderer.invoke("sharestream:messages", ...args),
+  postMessage: (...args) => ipcRenderer.invoke("sharestream:post-message", ...args),
   selectAccount: (id) => ipcRenderer.invoke("sharestream:account", id),
   selectRoom: (code) => ipcRenderer.invoke("sharestream:room", code),
   openWindow: (kind) => ipcRenderer.invoke("sharestream:window", kind),

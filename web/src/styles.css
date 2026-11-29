@@ -854,3 +854,327 @@ footer svg {
     padding: 10px 15px 18px;
   }
 }
+
+.chat-workspace {
+  --background: #282930;
+  --panel: #25262d;
+  --text: #efeff4;
+  --muted: #acadb9;
+  --border: #393a44;
+  --accent: #a8a7ff;
+  display: grid;
+  grid-template-columns: 184px minmax(0, 1fr);
+  height: 100dvh;
+  background: var(--background);
+  color: var(--text);
+}
+.chat-sidebar {
+  background: #1b1c22;
+  display: flex;
+  flex-direction: column;
+  padding: 0 10px;
+  min-height: 0;
+}
+.chat-brand,
+.conversation-heading,
+.call-heading,
+.sidebar-heading,
+.chat-profile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.chat-brand {
+  height: 66px;
+  flex-shrink: 0;
+  padding: 0 6px;
+  font-weight: 700;
+  letter-spacing: -0.4px;
+}
+.chat-brand svg {
+  box-sizing: content-box;
+  padding: 7px;
+  color: #fff;
+  background: #6260a9;
+  border-radius: 10px;
+}
+.sidebar-heading,
+.chat-profile {
+  justify-content: space-between;
+}
+.sidebar-heading {
+  padding: 10px 6px 4px;
+  color: var(--muted);
+}
+.sidebar-heading h2,
+.voice-mix h3,
+.call-heading {
+  font-size: 12px;
+  font-weight: 650;
+}
+.chat-sidebar nav {
+  overflow: auto;
+  display: grid;
+  gap: 3px;
+  padding: 4px 0;
+}
+.chat-sidebar nav .button {
+  text-align: left;
+  justify-content: flex-start;
+  padding: 9px;
+  white-space: normal;
+}
+.chat-sidebar nav span {
+  overflow-wrap: anywhere;
+}
+.chat-sidebar .button--ghost {
+  color: var(--muted);
+}
+.chat-sidebar .button--ghost:hover,
+.chat-workspace .button--ghost:hover {
+  background: #383942;
+}
+.chat-sidebar nav [aria-current="page"] {
+  background: #373747;
+  color: #fff;
+}
+.chat-sidebar nav svg {
+  color: var(--muted);
+  width: 16px;
+}
+.chat-profile {
+  margin-top: auto;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+.chat-profile .button:first-child {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.chat-content,
+.chat-thread,
+.conversation,
+.call-column {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.chat-columns {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.chat-columns.with-call {
+  grid-template-columns: minmax(280px, 1fr) minmax(330px, 0.9fr);
+}
+.conversation {
+  flex: 1;
+}
+.conversation-heading {
+  padding: 14px 20px;
+  min-height: 66px;
+  border-bottom: 1px solid var(--border);
+}
+.conversation-heading > span {
+  font-size: 30px;
+  color: var(--muted);
+}
+.conversation-heading h1 {
+  font-size: 19px;
+}
+.conversation-heading small,
+.conversation time {
+  font-size: 11px;
+  color: var(--muted);
+}
+.conversation-history {
+  flex: 1;
+  overflow: auto;
+  padding: 16px 20px;
+  overflow-anchor: none;
+}
+.conversation-history ol {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.conversation-history li {
+  display: flex;
+  gap: 12px;
+  padding: 8px 0;
+}
+.conversation-history li > div {
+  min-width: 0;
+}
+.conversation-history strong {
+  font-size: 14px;
+}
+.conversation-history li p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.chat-avatar {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #dddcff;
+  background: #47455e;
+}
+.chat-empty {
+  color: var(--muted);
+  display: grid;
+  gap: 10px;
+  padding: 20px 0;
+  font-size: 13px;
+}
+.chat-empty h2 {
+  color: var(--text);
+}
+.chat-compose {
+  margin: 8px 16px 16px;
+  padding: 9px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: #35363f;
+  border-radius: 10px;
+}
+.chat-compose textarea {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  resize: none;
+  padding: 5px;
+}
+.chat-compose .button,
+.join-voice {
+  background: #5856a1;
+  color: white;
+  border-color: #7472b8;
+}
+.join-voice {
+  margin: 0 16px 12px;
+}
+.chat-error {
+  padding: 8px 16px;
+  color: #ffc4bd;
+  font-size: 13px;
+}
+.call-column {
+  background: #22232a;
+  border-left: 1px solid var(--border);
+  height: 100%;
+  overflow: auto;
+}
+.call-column > main {
+  height: auto;
+  flex: 1 0 auto;
+}
+.call-heading {
+  padding: 12px 15px 0;
+  color: var(--muted);
+}
+.call-column .page-header {
+  min-height: 52px;
+  padding: 8px 15px 12px;
+  gap: 4px;
+}
+.call-column .page-header h2 {
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+.call-column .music-context {
+  padding: 10px 15px 0;
+}
+.call-column .stage {
+  min-height: 220px;
+}
+.call-column .stream-toolbar {
+  flex-wrap: wrap;
+  margin: 0 8px;
+  gap: 6px;
+  padding: 10px 0;
+}
+.call-column .call-action {
+  min-width: 36px;
+}
+.call-column .toolbar-divider,
+.call-column .control-label,
+.call-column .action-label {
+  display: none;
+}
+.call-column .placeholder {
+  padding: 12px;
+}
+.call-column .participant-list {
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+}
+.call-column .voice-mix {
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+}
+.voice-mix h3 {
+  margin: 0 0 10px;
+}
+.voice-mix label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px;
+  color: var(--text);
+  font-size: 12px;
+  letter-spacing: normal;
+}
+.voice-mix label span {
+  overflow-wrap: anywhere;
+}
+.voice-mix input {
+  grid-column: 1/-1;
+  padding: 0;
+  accent-color: var(--accent);
+}
+@media (max-width: 930px) {
+  .chat-workspace {
+    grid-template-columns: 150px minmax(0, 1fr);
+  }
+  .chat-columns.with-call {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(160px, 1.15fr) minmax(160px, 1fr);
+  }
+  .call-column {
+    border-left: 0;
+    border-top: 1px solid var(--border);
+  }
+}
+.call-column .participant {
+  background: #2d2e37;
+}
+.call-column .avatar {
+  background: #454557;
+}
+.call-column .screen-participants {
+  padding: 12px 15px;
+}
+.call-column .screen-participants .participant-list {
+  grid-template-columns: 1fr;
+  gap: 4px;
+}
+.call-column .screen-participants .participant {
+  padding: 6px 9px;
+  gap: 8px;
+  border-radius: 7px;
+}
+.call-column .screen-participants .participant-info {
+  gap: 0;
+}

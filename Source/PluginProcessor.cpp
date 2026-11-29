@@ -150,6 +150,14 @@ void ShareStreamProcessor::timerCallback() {
     if(!room.isObject() || !sharestream::parseRoom(room["code"].toString().toStdString()))return;
     auto c=configuration();
     if(c.code==room["code"].toString().toStdString() && c.host==room["host"].toString().toStdString() && c.port==static_cast<int>(room["port"]))return;
+    // A selection made in this instance can be newer than the directory worker's snapshot.
+    try {
+        const auto latest = sharestream::AccountStore::read();
+        const auto selected = latest["room"];
+        if (latest["active"].toString() != state.user["id"].toString()
+            || selected["code"] != room["code"] || selected["host"] != room["host"]
+            || selected["port"] != room["port"] || selected["accountId"] != room["accountId"]) return;
+    } catch (const juce::String&) { return; }
     const bool resume=connectionRequested.load();engine.disconnect();
     restoring=true;c.code=room["code"].toString().toStdString();c.host=room["host"].toString().toStdString();c.port=static_cast<int>(room["port"]);setConfiguration(c);restoring=false;
     if(resume)start();else saveSession();

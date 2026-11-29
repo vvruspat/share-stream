@@ -24,9 +24,14 @@ export interface JoinFrame {
   resume: string;
 }
 export type ServerFrame =
-  | { type: "welcome"; peers: string[]; iceServers: IceServer[] }
+  | {
+      type: "welcome";
+      peers: string[];
+      participants?: Record<string, string>;
+      iceServers: IceServer[];
+    }
   | { type: "ice"; iceServers: IceServer[] }
-  | { type: "peer"; id: string }
+  | { type: "peer"; id: string; participant?: string }
   | { type: "left"; id: string }
   | { type: "error"; message: string }
   | IncomingSignal;
