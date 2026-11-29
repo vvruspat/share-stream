@@ -12,7 +12,7 @@ int main(int argc,char** argv) {
     if(descriptions.isEmpty()){std::cerr<<"VST3 factory scan failed\n";return 1;}
     juce::String error;
     auto plugin=format.createInstanceFromDescription(*descriptions[0],48000,128,error);
-    if(!plugin || !std::isinf(plugin->getTailLengthSeconds())){std::cerr<<error<<" invalid network source\n";return 1;}
+    if(!plugin || plugin->getTailLengthSeconds()!=0){std::cerr<<error<<" invalid DAW insert\n";return 1;}
     for(double rate:{44100.,48000.,96000.})for(int block:{64,137,512}) {
         plugin->prepareToPlay(rate,block);
         juce::AudioBuffer<float> audio(2,block);juce::MidiBuffer midi;
@@ -24,5 +24,5 @@ int main(int argc,char** argv) {
     juce::MemoryBlock state;plugin->getStateInformation(state);
     if(state.isEmpty())return 1;
     plugin->setStateInformation(state.getData(),static_cast<int>(state.getSize()));
-    std::cout<<"PASS: native VST3 factory, infinite tail, state and transparent stereo Send at 9 host configurations\n";
+    std::cout<<"PASS: native VST3 factory, state and transparent stereo Send at 9 host configurations\n";
 }

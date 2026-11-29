@@ -50,7 +50,7 @@ private:
         options.useNativeTitleBar=true;options.resizable=false;options.componentToCentreAround=this;
         options.launchAsync();
     }
-    ShareStreamProcessor processor;
+    ShareStreamProcessor processor {ShareStreamProcessor::Routing::receiver};
     std::unique_ptr<ShareStreamEditor> editor;
     juce::ApplicationProperties settings;
 };
@@ -67,7 +67,7 @@ public:
 private:
     class Window final : public juce::DocumentWindow {
     public:
-        Window():DocumentWindow("Share Stream",juce::Colour(0xff101615),DocumentWindow::allButtons) {
+        Window():DocumentWindow("Share Stream",juce::Colour(0xff171d25),DocumentWindow::allButtons) {
             setUsingNativeTitleBar(true);setContentOwned(new ReceiverComponent(),true);setResizable(false,false);
             centreWithSize(getWidth(),getHeight());setVisible(true);
         }

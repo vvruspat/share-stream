@@ -29,6 +29,7 @@ const version = require("../package.json").version;
   const [output] = await packager({
     dir: resolve(__dirname, ".."),
     name: "Share Stream Chat",
+    icon: join(root, "build/ShareStreamReceiver_artefacts/JuceLibraryCode/Icon.icns"),
     appBundleId: "audio.sharestream.chat",
     appVersion: version,
     buildVersion: version,

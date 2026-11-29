@@ -16,6 +16,7 @@ export class VoicePlayback {
   constructor(
     private readonly input: MediaStream,
     db: number,
+    level = 1,
   ) {
     this.context = new AudioContext({ latencyHint: "interactive", sampleRate: 48000 });
     try {
@@ -23,7 +24,7 @@ export class VoicePlayback {
       this.gain = this.context.createGain();
       this.gain.channelCount = 2;
       this.gain.channelCountMode = "explicit";
-      this.gain.gain.value = monitorGain(db);
+      this.gain.gain.value = monitorGain(db) * level;
       const destination = this.context.createMediaStreamDestination();
       this.output = destination.stream;
       this.source.connect(this.gain);
@@ -41,7 +42,7 @@ export class VoicePlayback {
     }
   }
 
-  setGainDb(db: number): void {
+  setGainDb(db: number, level = 1): void {
     if (this.closed) return;
     const now = this.context.currentTime;
     const parameter = this.gain.gain;
@@ -50,7 +51,7 @@ export class VoicePlayback {
       parameter.cancelScheduledValues(now);
       parameter.setValueAtTime(parameter.value, now);
     }
-    parameter.linearRampToValueAtTime(monitorGain(db), now + 0.02);
+    parameter.linearRampToValueAtTime(monitorGain(db) * level, now + 0.02);
   }
 
   peaks(): StereoPeaks {

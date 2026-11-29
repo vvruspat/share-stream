@@ -3,8 +3,9 @@
 #include "Invitation.h"
 #include "AccountStore.h"
 
-static juce::AudioProcessorValueTreeState::ParameterLayout monitorParameters() {
+static juce::AudioProcessorValueTreeState::ParameterLayout monitorParameters(ShareStreamProcessor::Routing routing) {
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
+    if(routing==ShareStreamProcessor::Routing::desktop)return layout;
     for(const auto& item:std::array<std::pair<const char*,const char*>,2>{{{"sendMonitorDb","Send monitor"},{"listenMonitorDb","Listen monitor"}}})
         layout.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID(item.first,1),item.second,
             juce::NormalisableRange<float>(-60.0f,6.0f,0.1f),0.0f,
@@ -20,31 +21,38 @@ static float monitorLevel(const std::atomic<float>* value) {
     if(!std::isfinite(db) || std::abs(db)<0.0001f)return 1.0f;
     return db<=-60.0f ? 0.0f : juce::Decibels::decibelsToGain(db);
 }
-ShareStreamProcessor::ShareStreamProcessor()
+ShareStreamProcessor::ShareStreamProcessor(Routing routing)
   : AudioProcessor(BusesProperties().withInput("Input",juce::AudioChannelSet::stereo(),true)
                                    .withOutput("Output",juce::AudioChannelSet::stereo(),true)),
-    parameters(*this,nullptr,"Monitor",monitorParameters()), presence([this] {
+    juce::Thread("Share Stream desktop session"), parameters(*this,nullptr,"Monitor",monitorParameters(routing)), directory(routing==Routing::receiver), routingMode(routing), presence([this] {
+      std::lock_guard lock(lifecycle);
       const auto c=configuration();const auto s=statistics();
       const auto token=participantToken();
+      if(token.isEmpty() || (followsDesktop() && !s.running))return juce::var();
       auto* value=new juce::DynamicObject;
       const juce::String roomLabel="ShareStream-call-room-v1:"+juce::String(c.code);
       value->setProperty("room",juce::SHA256(roomLabel.toRawUTF8(),roomLabel.getNumBytesAsUTF8()).toHexString());
-      value->setProperty("token",token);if(directory.name().isNotEmpty())value->setProperty("name",directory.name());value->setProperty("source","plugin");value->setProperty("connected",s.running);
+      value->setProperty("token",token);const auto name=followsDesktop()?desktopName:directory.name();if(name.isNotEmpty())value->setProperty("name",name);value->setProperty("source","plugin");value->setProperty("connected",s.running);
       juce::var music;
       if(s.running)music=juce::String(!s.peer || s.waitingForAudio ? "connecting" : c.role==sharestream::Role::send ? "sending" : "listening");
       value->setProperty("music",music);
       return juce::var(value);
     }) {
-    config.code=sharestream::newRoomCode();
-    sendMonitorValue=parameters.getRawParameterValue("sendMonitorDb");
-    listenMonitorValue=parameters.getRawParameterValue("listenMonitorDb");
-    if(standalone()) config.role=sharestream::Role::receive;
+    if(!followsDesktop())config.code=sharestream::newRoomCode();
+    if(!followsDesktop()) {
+        sendMonitorValue=parameters.getRawParameterValue("sendMonitorDb");
+        listenMonitorValue=parameters.getRawParameterValue("listenMonitorDb");
+    }
+    if(!followsDesktop() && standalone()) config.role=sharestream::Role::receive;
     listen.store(config.role==sharestream::Role::receive);
-    if(sharestream::AccountStore::enabled()) {
+    if(followsDesktop()) {
+        syncDesktopRoute(true);
+        startThread();
+    } else if(sharestream::AccountStore::enabled()) {
         try {
             const auto stored=sharestream::AccountStore::read();
             const auto active=stored["active"].toString();
-            const auto last=stored["transports"][juce::Identifier(active.isEmpty()?juce::String("guest"):active)][standalone()?"receiver":"plugin"];
+            const auto last=stored["transports"][juce::Identifier(active.isEmpty()?juce::String("guest"):active)]["receiver"];
             const auto shared=stored["room"];
             const auto room=shared.isObject() && (shared["accountId"].toString().isEmpty() || shared["accountId"]==stored["active"])?shared:last;
             if(sharestream::parseRoom(room["code"].toString().toStdString())) {
@@ -64,19 +72,33 @@ ShareStreamProcessor::ShareStreamProcessor()
         startTimer(500);
     }
 }
-ShareStreamProcessor::~ShareStreamProcessor() {stopTimer();saveSession();}
+ShareStreamProcessor::~ShareStreamProcessor() {
+    stopTimer();
+    if(followsDesktop()){signalThreadShouldExit();juce::Thread::notify();stopThread(-1);}
+    saveSession();
+}
+void ShareStreamProcessor::run() {
+    while(!threadShouldExit()) {
+        syncDesktopRoute();
+        wait(250);
+    }
+}
 void ShareStreamProcessor::prepareToPlay(double rate,int block) {
+    std::lock_guard lock(lifecycle);
+    activeWindowUs.store(static_cast<juce::int64>(std::max(1000000.0,3000000.0*block/std::max(1.0,rate))));
     prepared.store(true);
     meterSampleRate.store(rate);
-    monitorGain.reset(rate,0.02);
-    monitorGain.setCurrentAndTargetValue(monitorLevel(listen.load()?listenMonitorValue:sendMonitorValue));
+    if(!followsDesktop()) {
+        monitorGain.reset(rate,0.02);
+        monitorGain.setCurrentAndTargetValue(monitorLevel(listen.load()?listenMonitorValue:sendMonitorValue));
+    }
     engine.prepare(rate,block);
-    if(connectionRequested.load() && !engine.isRunning()) {engine.connect(configuration());presence.activate();}
+    if(!followsDesktop() && connectionRequested.load() && !engine.isRunning()) {engine.connect(configuration());presence.activate();}
 }
 // DAWs can release and prepare audio when playback, monitoring, or the device
 // changes. Retain the user's Connect intent; explicit Disconnect/state restore
 // still stops it, and the next prepare re-establishes the same room.
-void ShareStreamProcessor::releaseResources() { prepared.store(false);engine.disconnect(); meterTime.store(0); }
+void ShareStreamProcessor::releaseResources() { std::lock_guard lock(lifecycle);prepared.store(false);lastDawAudio.store(0);engine.disconnect(); meterTime.store(0); }
 bool ShareStreamProcessor::isBusesLayoutSupported(const BusesLayout& layout) const {
     auto in=layout.getMainInputChannelSet(),out=layout.getMainOutputChannelSet();
     return (out==juce::AudioChannelSet::mono() || out==juce::AudioChannelSet::stereo()) &&
@@ -95,14 +117,20 @@ void ShareStreamProcessor::processBlock(juce::AudioBuffer<float>& audio,juce::Mi
             if(inputs>0) audio.copyFrom(ch,0,audio,0,0,audio.getNumSamples());
             else audio.clear(ch,0,audio.getNumSamples());
         }
-        engine.process(audio.getArrayOfWritePointers(),outputs,audio.getNumSamples());
+        if(followsDesktop()) {
+            const bool active=inputs>0 && outputs>0 && audio.getNumSamples()>0 && !isSuspended() && !isNonRealtime();
+            lastDawAudio.store(active?static_cast<juce::int64>(juce::Time::getMillisecondCounterHiRes()*1000):0);
+            if(active)engine.process(audio.getArrayOfWritePointers(),outputs,audio.getNumSamples());
+        } else engine.process(audio.getArrayOfWritePointers(),outputs,audio.getNumSamples());
     }
     // Capture/send always happens before local monitoring gain. Turning down
     // Send monitoring must never turn down the partner's stream.
-    monitorGain.setTargetValue(monitorLevel(listening?listenMonitorValue:sendMonitorValue));
-    for(int i=0;i<audio.getNumSamples();++i) {
-        const float gain=monitorGain.getNextValue();
-        for(int ch=0;ch<audio.getNumChannels();++ch)audio.getWritePointer(ch)[i]*=gain;
+    if(!followsDesktop()) {
+        monitorGain.setTargetValue(monitorLevel(listening?listenMonitorValue:sendMonitorValue));
+        for(int i=0;i<audio.getNumSamples();++i) {
+            const float gain=monitorGain.getNextValue();
+            for(int ch=0;ch<audio.getNumChannels();++ch)audio.getWritePointer(ch)[i]*=gain;
+        }
     }
     // Meter the actual local output, after smoothing and monitoring gain. Audio
     // capture for the remote peer has already happened above this point.
@@ -110,11 +138,21 @@ void ShareStreamProcessor::processBlock(juce::AudioBuffer<float>& audio,juce::Mi
         ? audio.getMagnitude(juce::jmin(ch,audio.getNumChannels()-1),0,audio.getNumSamples()) : 0,std::memory_order_relaxed);
     meterTime.store(juce::Time::getMillisecondCounterHiRes()*1000,std::memory_order_release);
 }
+void ShareStreamProcessor::processBlockBypassed(juce::AudioBuffer<float>& audio,juce::MidiBuffer& midi) {
+    lastDawAudio.store(0);
+    meterTime.store(0);
+    juce::AudioProcessor::processBlockBypassed(audio,midi);
+}
 sharestream::Connection ShareStreamProcessor::configuration() const { std::lock_guard lock(configMutex); return config; }
 void ShareStreamProcessor::setConfiguration(const sharestream::Connection& value) {
+    std::lock_guard guard(lifecycle);
     auto normalized=value;normalized.host=sharestream::canonicalRelayHost(normalized.host);
+    if(followsDesktop()) {
+        const auto selected=configuration();
+        normalized.code=selected.code;normalized.host=selected.host;normalized.port=selected.port;normalized.role=sharestream::Role::send;
+    }
     bool reconnect=false, roomChanged=false;
-    { std::lock_guard lock(configMutex);reconnect=connectionRequested.load() && config.role!=value.role;roomChanged=config.code!=normalized.code || config.host!=normalized.host || config.port!=normalized.port; }
+    { std::lock_guard lock(configMutex);reconnect=connectionRequested.load() && config.role!=normalized.role;roomChanged=config.code!=normalized.code || config.host!=normalized.host || config.port!=normalized.port; }
     if(roomChanged)directory.cancelBrowserHandoff();
     if(reconnect)engine.disconnect();
     { std::lock_guard lock(configMutex);config=normalized;listen.store(config.role==sharestream::Role::receive); }
@@ -122,27 +160,80 @@ void ShareStreamProcessor::setConfiguration(const sharestream::Connection& value
     else engine.setQuality(value.quality);
     if(!restoring)saveSession(roomChanged);
 }
-bool ShareStreamProcessor::start() { const bool connected=engine.connect(configuration()); connectionRequested.store(connected); if(connected)presence.activate();saveSession(true);return connected; }
-void ShareStreamProcessor::stop() { connectionRequested.store(false); engine.disconnect();if(!restoring)saveSession(); }
+bool ShareStreamProcessor::start() {
+    std::lock_guard lock(lifecycle);
+    if(followsDesktop())return false; // The DAW sender is controlled by audio callbacks and desktop presence.
+    const bool connected=engine.connect(configuration()); connectionRequested.store(connected); if(connected)presence.activate();saveSession(true);return connected; }
+void ShareStreamProcessor::stop() { std::lock_guard lock(lifecycle);if(followsDesktop())return;connectionRequested.store(false); engine.disconnect();if(!restoring)saveSession(); }
 void ShareStreamProcessor::saveSession(bool selectRoom) {
     if(!sharestream::AccountStore::enabled() || restoring)return;
     try {
         const auto c=configuration();if(!sharestream::parseRoom(c.code))return;
         auto* session=new juce::DynamicObject;
-        session->setProperty("code",juce::String(c.code));session->setProperty("host",juce::String(c.host));session->setProperty("port",c.port);
-        session->setProperty("role",static_cast<int>(c.role));session->setProperty("jitter",c.jitterMs);session->setProperty("quality",static_cast<int>(c.quality));
-        session->setProperty("connected",connectionRequested.load());session->setProperty("participant",participantToken());
-        for(const auto* id:{"sendMonitorDb","listenMonitorDb"})session->setProperty(id,parameters.getRawParameterValue(id)->load());
+        session->setProperty("quality",static_cast<int>(c.quality));
+        if(!followsDesktop()) {
+            session->setProperty("jitter",c.jitterMs);session->setProperty("role",static_cast<int>(c.role));session->setProperty("connected",connectionRequested.load());
+            session->setProperty("code",juce::String(c.code));session->setProperty("host",juce::String(c.host));
+            session->setProperty("port",c.port);session->setProperty("participant",participantToken());
+        }
+        if(!followsDesktop())for(const auto* id:{"sendMonitorDb","listenMonitorDb"})session->setProperty(id,parameters.getRawParameterValue(id)->load());
         const juce::var value(session);
         sharestream::AccountStore::update([&](juce::DynamicObject& store){
-            if(!selectRoom && store.getProperty("room").isObject() && store.getProperty("room")["code"].toString()!=juce::String(c.code))return;
+            if(followsDesktop()) {
+                const auto selected=store.getProperty("musicRoom");
+                if(desktopParticipant.isEmpty() || store.getProperty("active").toString()!=desktopAccount ||
+                   selected["participant"].toString()!=desktopParticipant || selected["code"].toString()!=juce::String(c.code))return;
+            } else if(!selectRoom && store.getProperty("room").isObject() && store.getProperty("room")["code"].toString()!=juce::String(c.code))return;
             auto transports=store.getProperty("transports").clone();if(!transports.isObject())transports=juce::var(new juce::DynamicObject);
             const auto active=store.getProperty("active").toString();const auto key=active.isEmpty()?juce::String("guest"):active;
             auto own=transports[juce::Identifier(key)].clone();if(!own.isObject())own=juce::var(new juce::DynamicObject);
-            own.getDynamicObject()->setProperty(standalone()?"receiver":"plugin",value);transports.getDynamicObject()->setProperty(key,own);store.setProperty("transports",transports);
-            if(selectRoom) {auto room=value.clone();room.getDynamicObject()->setProperty("accountId",store.getProperty("active"));store.setProperty("room",room);}
+            own.getDynamicObject()->setProperty(followsDesktop()?"plugin":"receiver",value);transports.getDynamicObject()->setProperty(key,own);store.setProperty("transports",transports);
+            if(selectRoom && !followsDesktop()) {auto room=value.clone();room.getDynamicObject()->setProperty("accountId",store.getProperty("active"));store.setProperty("room",room);}
         });
     } catch(const juce::String&) { /* Never fail an audio lifecycle callback because preferences could not be saved. */ }
+}
+juce::String ShareStreamProcessor::desktopUserName() const {std::lock_guard lock(lifecycle);return desktopName;}
+juce::String ShareStreamProcessor::desktopRoomName() const {std::lock_guard lock(lifecycle);return roomName;}
+void ShareStreamProcessor::syncDesktopRoute(bool restorePreferences) {
+    std::lock_guard lock(lifecycle);
+    juce::var store;
+    try { store=sharestream::AccountStore::read(); } catch(const juce::String&) {}
+    const auto active=store["active"].toString();
+    juce::var user;
+    if(auto* accounts=store["accounts"].getArray())for(const auto& entry:*accounts) {
+        if(entry["user"]["id"].toString()==active && entry["token"].toString().isNotEmpty()){user=entry["user"];break;}
+    }
+    const auto room=store["musicRoom"];
+    const auto participant=room["participant"].toString(),host=room["host"].toString();
+    const int port=room["port"];
+    desktopLive.store(sharestream::AccountStore::desktopRunning());
+    const bool bound=desktopLive.load() && user.isObject() && active.isNotEmpty() && room["accountId"].toString()==active &&
+        sharestream::parseRoom(room["code"].toString().toStdString()) && participant.length()==32 &&
+        participant.containsOnly("0123456789abcdef") && host.isNotEmpty() && port>0 && port<=65535;
+    auto next=configuration();
+    const auto code=bound?room["code"].toString().toStdString():std::string();
+    const bool sameAccount=desktopAccount==active && user.isObject();
+    desktopName=user["name"].toString().isNotEmpty()?user["name"].toString():user["username"].toString();
+    roomName=bound?room["roomName"].toString():juce::String();
+    if(bound && roomName.isEmpty())roomName="Selected room";
+    const bool routeChanged=next.code!=code || (bound && (!sameAccount || desktopParticipant!=participant ||
+        next.host!=host.toStdString() || next.port!=port));
+    if(routeChanged)engine.disconnect();
+    desktopAccount=user.isObject()?active:juce::String();
+    desktopParticipant=bound?participant:juce::String();
+    next.code=code;next.host=bound?host.toStdString():sharestream::defaultRelayHost;
+    next.port=bound?port:sharestream::defaultPort;next.role=sharestream::Role::send;
+    if(restorePreferences && user.isObject()) {
+        const auto last=store["transports"][juce::Identifier(active)]["plugin"];
+        const int quality=last["quality"];if(sharestream::validQuality(quality))next.quality=static_cast<sharestream::AudioQuality>(quality);
+    }
+    if(routeChanged || restorePreferences) {std::lock_guard configLock(configMutex);config=next;}
+    const auto last=lastDawAudio.load();
+    const bool shouldSend=bound && prepared.load() && !isNonRealtime() && last>0 &&
+        juce::Time::getMillisecondCounterHiRes()*1000-last<activeWindowUs.load();
+    if(shouldSend && !engine.isRunning()) {
+        if(engine.connect(next))presence.activate();
+    } else if(!shouldSend && engine.isRunning())engine.disconnect();
 }
 void ShareStreamProcessor::timerCallback() {
     const auto state=directory.state();const auto room=state.sharedRoom;
@@ -150,18 +241,28 @@ void ShareStreamProcessor::timerCallback() {
     if(!room.isObject() || !sharestream::parseRoom(room["code"].toString().toStdString()))return;
     auto c=configuration();
     if(c.code==room["code"].toString().toStdString() && c.host==room["host"].toString().toStdString() && c.port==static_cast<int>(room["port"]))return;
+    // A selection made in this instance can be newer than the directory worker's snapshot.
+    try {
+        const auto latest = sharestream::AccountStore::read();
+        const auto selected = latest["room"];
+        if (latest["active"].toString() != state.user["id"].toString()
+            || selected["code"] != room["code"] || selected["host"] != room["host"]
+            || selected["port"] != room["port"] || selected["accountId"] != room["accountId"]) return;
+    } catch (const juce::String&) { return; }
     const bool resume=connectionRequested.load();engine.disconnect();
     restoring=true;c.code=room["code"].toString().toStdString();c.host=room["host"].toString().toStdString();c.port=static_cast<int>(room["port"]);setConfiguration(c);restoring=false;
     if(resume)start();else saveSession();
 }
 bool ShareStreamProcessor::openChat(const juce::String& panel) {
-    const auto c=configuration();if(!sharestream::parseRoom(c.code))return false;
-    try {
-        auto* room=new juce::DynamicObject;
-        room->setProperty("code",juce::String(c.code));room->setProperty("host",juce::String(c.host));room->setProperty("port",c.port);
-        room->setProperty("participant",participantToken());room->setProperty("panel",panel);
-        sharestream::AccountStore::openRoom(juce::var(room),true);
-    } catch(const juce::String&) {return false;}
+    if(!followsDesktop()) {
+        const auto c=configuration();if(!sharestream::parseRoom(c.code))return false;
+        try {
+            auto* room=new juce::DynamicObject;
+            room->setProperty("code",juce::String(c.code));room->setProperty("host",juce::String(c.host));room->setProperty("port",c.port);
+            room->setProperty("participant",participantToken());room->setProperty("panel",panel);
+            sharestream::AccountStore::openRoom(juce::var(room),true);
+        } catch(const juce::String&) {return false;}
+    }
     const auto override=juce::SystemStats::getEnvironmentVariable("SHARE_STREAM_CHAT_APP",{});
     const std::array<juce::File,4> candidates {{override.isNotEmpty()?juce::File(override):juce::File(),
         juce::File::getSpecialLocation(juce::File::userHomeDirectory).getChildFile("Applications/Share Stream Chat.app"),
@@ -184,6 +285,7 @@ std::array<float,2> ShareStreamProcessor::monitorPeaks() const {
 juce::String ShareStreamProcessor::participantId() const { return sharestream::ParticipantPresence::identity(participantToken()); }
 
 juce::String ShareStreamProcessor::participantToken() const {
+    if(followsDesktop()){std::lock_guard lock(lifecycle);return desktopParticipant;}
     const auto code=configuration().code;const auto saved=directory.participant(code);
     if(saved.isNotEmpty())return saved;
     const auto state=directory.state();const auto shared=state.sharedRoom;
@@ -217,23 +319,37 @@ juce::URL ShareStreamProcessor::browserHandoffURL() const {
 }
 juce::AudioProcessorEditor* ShareStreamProcessor::createEditor() { return new ShareStreamEditor(*this); }
 void ShareStreamProcessor::getStateInformation(juce::MemoryBlock& data) {
+    std::lock_guard lock(lifecycle);
     const auto c=configuration();
     juce::XmlElement state("ShareStream");
-    state.setAttribute("version",1); state.setAttribute("server",c.host); state.setAttribute("port",c.port);
-    state.setAttribute("room",c.code); state.setAttribute("role",static_cast<int>(c.role)); state.setAttribute("jitter",c.jitterMs);
+    state.setAttribute("version",2);
+    if(!followsDesktop()) {
+        state.setAttribute("server",c.host);state.setAttribute("port",c.port);
+        state.setAttribute("room",c.code);
+        state.setAttribute("connected",connectionRequested.load());
+        state.setAttribute("role",static_cast<int>(c.role));state.setAttribute("jitter",c.jitterMs);
+    }
     state.setAttribute("quality",static_cast<int>(c.quality));
-    state.setAttribute("connected",connectionRequested.load());
-    for(const auto* id:{"sendMonitorDb","listenMonitorDb"})state.setAttribute(id,parameters.getRawParameterValue(id)->load());
+    if(!followsDesktop())for(const auto* id:{"sendMonitorDb","listenMonitorDb"})state.setAttribute(id,parameters.getRawParameterValue(id)->load());
     copyXmlToBinary(state,data);
 }
 void ShareStreamProcessor::setStateInformation(const void* data,int size) {
     auto state=getXmlFromBinary(data,size);
     if(!state || !state->hasTagName("ShareStream")) return;
+    std::lock_guard lock(lifecycle);
+    if(followsDesktop()) {
+        auto c=configuration();
+        const auto quality=state->getIntAttribute("quality",0);
+        c.quality=sharestream::validQuality(quality)?static_cast<sharestream::AudioQuality>(quality):sharestream::AudioQuality::float32;
+        setConfiguration(c);
+        return;
+    }
     restoring=true;const bool previousIntent=connectionRequested.load();stop();
-    auto c=configuration(); c.host=state->getStringAttribute("server",sharestream::defaultRelayHost).toStdString();
+    auto c=configuration();
+    c.host=state->getStringAttribute("server",sharestream::defaultRelayHost).toStdString();
     c.port=juce::jlimit(1,65535,state->getIntAttribute("port",sharestream::defaultPort));
-    auto code=state->getStringAttribute("room").toStdString();
-    if(sharestream::parseRoom(code)) c.code=code;
+    const auto code=state->getStringAttribute("room").toStdString();
+    if(sharestream::parseRoom(code))c.code=code;
     c.role=state->getIntAttribute("role",1)==2 ? sharestream::Role::receive : sharestream::Role::send;
     c.jitterMs=juce::jlimit(5,100,state->getIntAttribute("jitter",40));
     const auto quality=state->getIntAttribute("quality",0);

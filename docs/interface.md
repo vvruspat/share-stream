@@ -1,10 +1,9 @@
 # Session interface
 
-The native plugin owns the music connection. Native and browser clients share
-server accounts and a persistent named-room directory. Both can create rooms,
-save invitations, rename owned rooms and invite registered users. Voice & screen
-opens the browser in the selected native room. Opening the browser never requests
-microphone or screen permission. See [accounts and saved rooms](rooms.md).
+Share Stream Chat owns the account and music destination for VST3 and AU. Select
+a room in the desktop sidebar to route the plug-in there. An active stream follows
+the selection under the same account. Switching accounts or signing out stops
+music. Browsing keeps the current voice and screen call open.
 
 Native introductions use `stream.whitesquirrel.digital:48100/UDP`. New invites
 carry this hostname. Saved projects and legacy invitations containing the former
@@ -18,28 +17,28 @@ Audio payload formats and encryption stay compatible; targeted relay adds a
 routing envelope which the server strips before delivery. Congestion priorities
 and receiver jitter-buffer behavior remain independent of room membership.
 
+## Desktop workspace
+
+Choose a room on the left. The centre shows the current call and the selected
+shared screen. Room messages stay open on the right. At narrow window sizes
+the conversation moves below the call. Each remote voice has a post-gain
+signal meter and a 0–200% volume control in its participant row. Double-click
+the slider to restore 100%.
+
 ## Native controls
 
-The compact editor groups controls around the selected room. The profile menu
-contains account switching, login and logout. The room picker and contextual menu
-contain creation, invitation import, renaming and sharing. These management
-actions do not start audio. One main action explicitly starts or stops the
-selected music role; a role change cannot silently start sending. Standalone
-remains a receiver. **Voice & screen** is a separate visible action for opening
-the browser, using the signed-in handoff described in [rooms](rooms.md).
+![Share Stream plug-in following the desktop room](images/plugin-sender.png)
 
-Local monitor displays one slider bound to the selected role's existing host
-parameter. Both per-role settings remain saved in DAW state. The engine's
--60 to +6 dB range and 0.1 dB step are preserved; -60 dB is mute. The L/R tracks
-measure the actual stereo output after the smoothed local gain. Their signal
-scale is -60 to 0 dBFS, independent of the gain thumb. The peak readout is also
-post-monitor, and stale meters clear when callbacks stop. Music is captured
-before monitoring gain, so local mute does not mute the remote stream.
+The plug-in displays the current desktop account and room. Use **Open Share Stream
+Chat** to sign in or choose a room. VST3 and AU send automatically while the
+desktop app is running and the host is feeding live input. The stereo meter shows
+the DAW input level. Bypass, deactivation, offline rendering, and quitting Chat
+stop transmission. Reopening the plug-in editor has no effect on routing. Old
+Listen projects load as send-only inserts and pass the local mix through at unity.
 
-Connection address, private code, quality, network buffer, packet diagnostics
-and the standalone output device control live under Audio & connection
-settings. A scrollable content area keeps expanded settings accessible inside
-the fixed-size editor. The update menu remains a small footer action.
+The standalone receiver has its own connection and room controls. Its local
+monitor ranges from −60 to +6 dB and its meters show post-monitor output. Settings
+opens a separate window with transport diagnostics and, on the receiver, device selection.
 
 ## Browser controls
 

@@ -5,22 +5,26 @@
 #include "RoomDirectory.h"
 #include <limits>
 
-class ShareStreamProcessor final : public juce::AudioProcessor, private juce::Timer {
+class ShareStreamProcessor final : public juce::AudioProcessor, private juce::Timer, private juce::Thread {
 public:
-    ShareStreamProcessor();
+    enum class Routing { desktop, receiver };
+    explicit ShareStreamProcessor(Routing routing=Routing::desktop);
+    bool followsDesktop() const { return routingMode==Routing::desktop; }
+    juce::String desktopUserName() const;
+    juce::String desktopRoomName() const;
     ~ShareStreamProcessor() override;
     void prepareToPlay(double, int) override;
     void releaseResources() override;
     void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    void processBlockBypassed(juce::AudioBuffer<float>&,juce::MidiBuffer&) override;
+    bool desktopOnline() const {return desktopLive.load();}
     bool isBusesLayoutSupported(const BusesLayout&) const override;
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
     const juce::String getName() const override { return "Share Stream"; }
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
-    // A network source may produce audio at any time, even after silent input.
-    // Advertise this before Connect/Listen so hosts don't cache a zero tail.
-    double getTailLengthSeconds() const override { return std::numeric_limits<double>::infinity(); }
+    double getTailLengthSeconds() const override { return followsDesktop()?0.0:std::numeric_limits<double>::infinity(); }
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
     void setCurrentProgram(int) override {}
@@ -46,7 +50,14 @@ public:
     sharestream::RoomDirectory directory;
 private:
     void timerCallback() override;
+    void run() override;
     void saveSession(bool selectRoom=false);
+    const Routing routingMode;
+    void syncDesktopRoute(bool restorePreferences=false);
+    mutable std::recursive_mutex lifecycle;
+    juce::String desktopAccount, desktopName, roomName, desktopParticipant;
+    std::atomic<bool> desktopLive {false};
+    std::atomic<juce::int64> lastDawAudio {0}, activeWindowUs {1000000};
     bool restoring=false;
     sharestream::StreamEngine engine;
     mutable std::mutex configMutex;

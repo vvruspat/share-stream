@@ -12,6 +12,7 @@ import {
 import { promisify } from "node:util";
 import type {
   Account,
+  MessagePage,
   BrowserHandoff,
   BrowserSession,
   SavedRoom,
@@ -95,6 +96,12 @@ export class Directory {
       CREATE TABLE IF NOT EXISTS saved_rooms (id TEXT PRIMARY KEY, name TEXT NOT NULL, secret TEXT NOT NULL, host TEXT NOT NULL, port INTEGER NOT NULL, owner_id TEXT NOT NULL REFERENCES users(id));
       CREATE TABLE IF NOT EXISTS members (room_id TEXT NOT NULL REFERENCES saved_rooms(id), user_id TEXT NOT NULL REFERENCES users(id), participant TEXT NOT NULL, PRIMARY KEY(room_id, user_id));
       CREATE TABLE IF NOT EXISTS room_invitations (id TEXT PRIMARY KEY, room_id TEXT NOT NULL REFERENCES saved_rooms(id), user_id TEXT NOT NULL REFERENCES users(id), inviter_id TEXT NOT NULL REFERENCES users(id), created INTEGER NOT NULL, UNIQUE(room_id, user_id));
+      CREATE TABLE IF NOT EXISTS room_messages (
+        id INTEGER PRIMARY KEY, room_id TEXT NOT NULL REFERENCES saved_rooms(id),
+        author_id TEXT NOT NULL REFERENCES users(id), client_id TEXT NOT NULL,
+        body TEXT NOT NULL, created INTEGER NOT NULL, UNIQUE(room_id, author_id, client_id)
+      );
+      CREATE INDEX IF NOT EXISTS room_messages_history ON room_messages(room_id, id);
       CREATE TABLE IF NOT EXISTS browser_sessions (id TEXT PRIMARY KEY, csrf TEXT NOT NULL, expires INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS browser_grants (browser_id TEXT NOT NULL REFERENCES browser_sessions(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id), expires INTEGER NOT NULL, PRIMARY KEY(browser_id, user_id));
       CREATE TABLE IF NOT EXISTS browser_tickets (id TEXT PRIMARY KEY, source_session TEXT NOT NULL REFERENCES sessions(token) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id), room_id TEXT NOT NULL REFERENCES saved_rooms(id), expires INTEGER NOT NULL);
@@ -308,6 +315,48 @@ export class Directory {
       .get(roomId, userId);
     if (!room) throw new DirectoryError("This account cannot open that saved room.", 403);
     return { id: String(room.id), name: String(room.name) };
+  }
+  messages(
+    user: Account,
+    room: string,
+    direction: "before" | "after",
+    cursor?: number,
+  ): MessagePage {
+    this.handoffRoom(user.id, room);
+    const forward = direction === "after";
+    const rows = this.db
+      .prepare(`SELECT m.id AS sequence, u.id, u.username, u.name, m.body, m.created
+      FROM room_messages m JOIN users u ON u.id = m.author_id
+      WHERE m.room_id = ? AND m.id ${forward ? ">" : "<"} ?
+      ORDER BY m.id ${forward ? "ASC" : "DESC"} LIMIT 51`)
+      .all(room, cursor ?? (forward ? 0 : Number.MAX_SAFE_INTEGER)) as Row[];
+    const page = rows.slice(0, 50);
+    return {
+      more: rows.length > page.length,
+      messages: (forward ? page : page.reverse()).map((row) => ({
+        id: Number(row.sequence),
+        author: account(row),
+        createdAt: Number(row.created),
+        text: this.open(String(row.body)),
+      })),
+    };
+  }
+  postMessage(user: Account, room: string, body: Record<string, unknown>) {
+    this.handoffRoom(user.id, room);
+    const message = text(body.text, 2000);
+    if (typeof body.clientId !== "string" || !/^[a-f0-9]{32}$/.test(body.clientId))
+      throw new DirectoryError("Invalid message identifier.");
+    const insertion = this.db
+      .prepare(`INSERT INTO room_messages(room_id, author_id, client_id, body, created)
+      VALUES (?, ?, ?, ?, ?) ON CONFLICT(room_id, author_id, client_id) DO NOTHING`)
+      .run(room, user.id, body.clientId, this.seal(message), this.now());
+    if (!insertion.changes) {
+      const existing = this.db
+        .prepare("SELECT body FROM room_messages WHERE room_id=? AND author_id=? AND client_id=?")
+        .get(room, user.id, body.clientId)!;
+      if (this.open(String(existing.body)) !== message)
+        throw new DirectoryError("Message identifier already used.", 409);
+    }
   }
   createBrowserHandoff(bearer: string, roomId: string) {
     const user = this.user(bearer);

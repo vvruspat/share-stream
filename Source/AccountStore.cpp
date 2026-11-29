@@ -2,7 +2,10 @@
 #include "Protocol.h"
 #include <filesystem>
 #include <chrono>
-#if !JUCE_WINDOWS
+#if JUCE_WINDOWS
+ #include <windows.h>
+#else
+ #include <signal.h>
  #include <cerrno>
  #include <fcntl.h>
  #include <sys/file.h>
@@ -68,6 +71,26 @@ juce::File AccountStore::file() {
     const auto override=juce::SystemStats::getEnvironmentVariable("SHARE_STREAM_ACCOUNT_FILE",{});
     return override.isNotEmpty()?juce::File(override):juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("Share Stream/accounts.json");
 }
+bool AccountStore::desktopRunning() {
+    if(!enabled())return false;
+    const auto account=file();
+    const auto lease=account.getSiblingFile(account.getFileName()+".desktop");
+    if(lease.getSize()<1 || lease.getSize()>12)return false;
+    const auto age=juce::Time::currentTimeMillis()-lease.getLastModificationTime().toMilliseconds();
+    if(age<0 || age>4000)return false;
+    const auto contents=lease.loadFileAsString();
+    const auto pid=contents.getLargeIntValue();
+    if(!contents.containsOnly("0123456789") || pid<=0 || pid>0x7fffffff)return false;
+#if JUCE_WINDOWS
+    const auto process=OpenProcess(SYNCHRONIZE,FALSE,static_cast<DWORD>(pid));
+    if(!process)return false;
+    const bool alive=WaitForSingleObject(process,0)==WAIT_TIMEOUT;
+    CloseHandle(process);
+    return alive;
+#else
+    return ::kill(static_cast<pid_t>(pid),0)==0;
+#endif
+}
 juce::var AccountStore::read() {
     const auto target=file();
     if(enabled() && target.existsAsFile() && target.getSize()>262144)throw juce::String("Account storage is too large.");
@@ -102,25 +125,31 @@ juce::var AccountStore::put(const juce::var& user,const juce::String& token) {
         auto accounts=value.getProperty("accounts").clone();auto* list=accounts.getArray();
         for(int i=list->size();--i>=0;)if((*list)[i]["user"]["id"].toString()==id)list->remove(i);
         auto* entry=new juce::DynamicObject;entry->setProperty("user",user.clone());entry->setProperty("token",token);list->add(juce::var(entry));
-        value.setProperty("accounts",accounts);value.setProperty("active",id);
+        value.setProperty("accounts",accounts);
+        if(value.getProperty("active").toString()!=id)value.removeProperty("musicRoom");
+        value.setProperty("active",id);
     });
 }
-juce::var AccountStore::remove(const juce::String& id) {
+juce::var AccountStore::remove(const juce::String& id,const juce::String& expectedToken) {
     return update([&](juce::DynamicObject& value){
         auto accounts=value.getProperty("accounts").clone();auto* list=accounts.getArray();
-        for(int i=list->size();--i>=0;)if((*list)[i]["user"]["id"].toString()==id)list->remove(i);
+        for(int i=list->size();--i>=0;)if((*list)[i]["user"]["id"].toString()==id) {
+            if(expectedToken.isNotEmpty() && (*list)[i]["token"].toString()!=expectedToken)return;
+            list->remove(i);
+        }
         value.setProperty("accounts",accounts);
-        if(value.getProperty("active").toString()==id)value.setProperty("active",juce::String());
+        if(value.getProperty("active").toString()==id){value.removeProperty("musicRoom");value.setProperty("active",juce::String());}
     });
 }
 juce::var AccountStore::select(const juce::String& id) {
     return update([&](juce::DynamicObject& value){
         bool found=id.isEmpty();for(const auto& entry:*value.getProperty("accounts").getArray())if(entry["user"]["id"].toString()==id)found=true;
         if(!found)throw juce::String("This account is no longer signed in.");
+        if(value.getProperty("active").toString()!=id)value.removeProperty("musicRoom");
         value.setProperty("active",id);
     });
 }
-juce::var AccountStore::openRoom(const juce::var& room,bool launch) {
+juce::var AccountStore::openRoom(const juce::var& room,bool launch,bool musicOnly) {
     const auto host=room["host"].toString(),participant=room["participant"].toString();
     if(!parseRoom(room["code"].toString().toStdString()) || host.isEmpty() || host.length()>253 || !host.containsOnly("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-")
         || static_cast<int>(room["port"])<1 || static_cast<int>(room["port"])>65535
@@ -128,7 +157,8 @@ juce::var AccountStore::openRoom(const juce::var& room,bool launch) {
     return update([&](juce::DynamicObject& value){
         if(room.hasProperty("accountId") && room["accountId"].toString()!=value.getProperty("active").toString())throw juce::String("The active account changed. Try again.");
         auto selected=room.clone();selected.getDynamicObject()->setProperty("accountId",value.getProperty("active"));
-        value.setProperty("room",selected);
+        if(musicOnly && room["accountId"].toString().isEmpty())throw juce::String("Sign in to select a music room.");
+        value.setProperty(musicOnly?"musicRoom":"room",selected);
         if(launch){auto command=selected.clone();command.getDynamicObject()->setProperty("id",juce::Uuid().toString());value.setProperty("launch",command);}
     });
 }

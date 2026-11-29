@@ -90,6 +90,10 @@ test(
       await account.getByRole("button", { name: "Create account", exact: true }).click();
       await main.getByRole("button", { name: "desktop_test", exact: true }).waitFor();
       await watcher;
+      assert.equal(
+        Number(await readFile(env.SHARE_STREAM_ACCOUNT_FILE + ".desktop", "utf8")),
+        application.process().pid,
+      );
       const stored = JSON.parse(await readFile(env.SHARE_STREAM_ACCOUNT_FILE, "utf8"));
       assert.equal(stored.accounts.length, 1);
       assert.equal(stored.active, stored.accounts[0].user.id);
@@ -139,6 +143,10 @@ test(
       const signing = await accountAgain;
       await signing.getByRole("button", { name: "Sign out", exact: true }).click();
       await main.getByRole("button", { name: "Sign in", exact: true }).first().waitFor();
+      assert.equal(
+        JSON.parse(await readFile(env.SHARE_STREAM_ACCOUNT_FILE, "utf8")).musicRoom,
+        undefined,
+      );
       await probe(["--native-login"], env, { username: "desktop_test", password: "123" });
       await main.getByRole("button", { name: "desktop_test", exact: true }).waitFor();
       assert.deepEqual(errors, []);
@@ -169,7 +177,9 @@ test(
 );
 
 async function synthetic(main) {
-  await main.addInitScript(() => {
+  const preview = process.env.SHARE_STREAM_TEST_SCREEN;
+  const screenPng = preview ? await readFile(preview, "base64") : null;
+  await main.addInitScript((screenPng) => {
     window.testPCs = [];
     window.testIceErrors = [];
     window.mediaRequests = { audio: 0, display: 0 };
@@ -196,11 +206,22 @@ async function synthetic(main) {
     navigator.mediaDevices.getDisplayMedia = async () => {
       window.mediaRequests.display++;
       const canvas = document.createElement("canvas");
-      canvas.width = 640;
-      canvas.height = 360;
+      const picture =
+        screenPng &&
+        (await createImageBitmap(
+          new Blob([Uint8Array.from(atob(screenPng), (character) => character.charCodeAt(0))], {
+            type: "image/png",
+          }),
+        ));
+      canvas.width = picture ? picture.width : 640;
+      canvas.height = picture ? picture.height : 360;
       const context = canvas.getContext("2d");
       let frame = 0;
       const draw = () => {
+        if (picture) {
+          context.drawImage(picture, 0, 0);
+          return;
+        }
         context.fillStyle = "#1a5030";
         context.fillRect(0, 0, 640, 360);
         context.fillStyle = "white";
@@ -213,7 +234,7 @@ async function synthetic(main) {
       stream.getVideoTracks()[0].addEventListener("ended", () => clearInterval(timer));
       return stream;
     };
-  });
+  }, screenPng);
   await main.reload();
 }
 
@@ -282,13 +303,14 @@ test(
         username: "pair_bob",
         password: "123",
       });
+      await request(a.main, "/api/rooms", "POST", { code: "8".repeat(32), name: "Notes" });
       const created = await request(a.main, "/api/rooms", "POST", {
           code: "9".repeat(32),
           name: "Pair mix",
-          host: "stream.whitesquirrel.digital",
+          host: "127.0.0.1",
           port: 48100,
         }),
-        room = created.rooms[0];
+        room = created.rooms.find((r) => r.code === "9".repeat(32));
       await request(a.main, `/api/rooms/${room.id}/invitations`, "POST", { username: "pair_bob" });
       await expect
         .poll(
@@ -324,6 +346,99 @@ test(
       await expect
         .poll(() => b.main.locator("#remote-screen").evaluate((video) => video.videoWidth))
         .toBeGreaterThan(0);
+      await a.main
+        .getByRole("textbox", { name: "Message", exact: true })
+        .fill("Bring the vocal up a little.");
+      await a.main.getByRole("button", { name: "Send message" }).click();
+      await b.main.getByText("Bring the vocal up a little.", { exact: true }).waitFor();
+      await a.main.getByRole("navigation").getByRole("button", { name: "Notes" }).click();
+      await a.main.getByRole("heading", { name: "Notes", level: 1 }).waitFor();
+      const browsed = JSON.parse(await readFile(envA.SHARE_STREAM_ACCOUNT_FILE, "utf8"));
+      assert.equal(browsed.musicRoom.code, "8".repeat(32));
+      assert.equal(browsed.musicRoom.accountId, browsed.active);
+      assert.equal(
+        browsed.musicRoom.participant,
+        created.rooms.find((r) => r.code === browsed.musicRoom.code).participant,
+      );
+      assert.equal(
+        browsed.room.code,
+        room.code,
+        "browsing routes DAW music independently of the voice call",
+      );
+      assert.equal(await a.main.getByText("Bring the vocal up a little.").count(), 0);
+      await expect(a.main.locator("#status")).toHaveText("Connected");
+      await a.main.getByRole("navigation").getByRole("button", { name: "Pair mix" }).click();
+      const level = b.main.getByRole("slider", {
+        name: "Voice volume for pair_alice",
+        exact: true,
+      });
+      await level.waitFor();
+      const c = await launch(environment("charlie"));
+      await request(c.main, "/api/accounts/register", "POST", {
+        username: "mix_charlie",
+        password: "123",
+      });
+      await request(c.main, "/api/rooms/accept", "POST", { code: room.code });
+      await expect(c.main.locator("#status")).toHaveText("Connected");
+      await c.main.locator("#mic").click();
+      const otherLevel = b.main.getByRole("slider", { name: "Voice volume for mix_charlie" });
+      await otherLevel.waitFor();
+      const rms = (selector = "#voice") =>
+        b.main.locator(selector).evaluate(async (element) => {
+          const context = new AudioContext(),
+            analyser = context.createAnalyser();
+          try {
+            context.createMediaStreamSource(element.srcObject).connect(analyser);
+            const silent = context.createGain();
+            silent.gain.value = 0;
+            analyser.connect(silent).connect(context.destination);
+            await context.resume();
+            await new Promise((resolve) => setTimeout(resolve, 150));
+            const samples = new Float32Array(analyser.fftSize);
+            analyser.getFloatTimeDomainData(samples);
+            return Math.sqrt(
+              samples.reduce((sum, sample) => sum + sample * sample, 0) / samples.length,
+            );
+          } finally {
+            await context.close();
+          }
+        });
+      await expect.poll(rms).toBeGreaterThan(0.01);
+      const secondOutput = 'audio[id^="voice-"]:not([id$="-source"])';
+      await expect.poll(() => rms(secondOutput)).toBeGreaterThan(0.01);
+      const alice = b.main.locator(".participant").filter({ has: level });
+      const charlie = b.main.locator(".participant").filter({ has: otherLevel });
+      const signal = '.voice-meter [data-lit="true"]';
+      await expect.poll(() => alice.locator(signal).count()).toBeGreaterThan(0);
+      await level.fill("0");
+      await expect(otherLevel).toHaveValue("100");
+      await expect.poll(() => rms(secondOutput)).toBeGreaterThan(0.01);
+      await expect.poll(rms).toBeLessThan(0.00001);
+      await expect.poll(() => alice.locator(signal).count()).toBe(0);
+      await expect.poll(() => charlie.locator(signal).count()).toBeGreaterThan(0);
+      await level.fill("75");
+      await expect.poll(rms).toBeGreaterThan(0.01);
+      await b.main
+        .getByRole("textbox", { name: "Message", exact: true })
+        .fill("Got it. Let's listen from the chorus.");
+      await b.main.getByRole("button", { name: "Send message" }).click();
+      await a.main.getByText("Got it. Let's listen from the chorus.", { exact: true }).waitFor();
+      await expect(b.main.locator(".stage-caption")).toHaveText("pair_alice's screen");
+      const stage = await b.main.locator(".stage").boundingBox();
+      const thread = await b.main.getByRole("region", { name: "Room chat" }).boundingBox();
+      const roster = await b.main.locator("#participants").boundingBox();
+      assert.ok(thread.x >= stage.x + stage.width && roster.y >= stage.y + stage.height);
+      await b.main.screenshot({ path: join(root, "build/room-conversation-preview.png") });
+      const beforeResize = await b.main.evaluate(() => ({
+        width: innerWidth,
+        height: innerHeight,
+      }));
+      await b.main.setViewportSize({ width: 740, height: 660 });
+      const narrowStage = await b.main.locator(".stage").boundingBox();
+      const narrowChat = await b.main.locator(".conversation").boundingBox();
+      assert.ok(narrowChat.y >= narrowStage.y + narrowStage.height);
+      assert.ok(await b.main.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await b.main.setViewportSize(beforeResize);
       await request(a.main, `/api/rooms/${room.id}`, "PATCH", { name: "Album session" });
       await b.main.getByRole("heading", { name: "Album session", exact: true, level: 1 }).waitFor();
       await b.main.locator("#leave").click();
@@ -334,13 +449,25 @@ test(
       await helperCommand(envB, { operation: "launch", room: stored.room });
       await expect(b.main.locator("#status")).toHaveText("Connected");
       assert.deepEqual(await b.main.evaluate(() => window.mediaRequests), { audio: 1, display: 0 });
+      const senderReady = join(temporary, "native-sender-ready");
+      const senderStopped = probe(["--watch-desktop-exit", senderReady], {
+        ...envB,
+        SHARE_STREAM_PRESENCE_URL: "disabled",
+      });
+      await expect.poll(() => readFile(senderReady, "utf8").catch(() => "")).toBe("streaming");
       await b.application.close();
+      await senderStopped;
+      assert.equal(await readFile(envB.SHARE_STREAM_ACCOUNT_FILE + ".desktop", "utf8"), "");
       applications.splice(applications.indexOf(b.application), 1);
       const reopened = await launch(envB);
       await reopened.main
         .getByRole("heading", { name: "Album session", exact: true, level: 1 })
         .waitFor();
       await expect(reopened.main.locator("#status")).toHaveText("Connected");
+      await reopened.main.getByText("Bring the vocal up a little.", { exact: true }).waitFor();
+      await expect(
+        reopened.main.getByRole("slider", { name: "Voice volume for pair_alice" }),
+      ).toHaveValue("75");
       assert.equal(
         (await reopened.main.evaluate(() => window.shareStreamDesktop.model())).launch.code,
         room.code,

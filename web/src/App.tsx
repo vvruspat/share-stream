@@ -20,11 +20,11 @@ import {
 import { ScreenStage, RoomVoices } from "./components/Media.js";
 import { useCall } from "./call/useCall.js";
 import { useParticipants } from "./call/useParticipants.js";
-import { loadDisplayName, saveDisplayName } from "./call/profile.js";
+import { initials, loadDisplayName, saveDisplayName } from "./call/profile.js";
 import { invitationLink, type Invitation } from "./call/invitation.js";
 import type { VoiceMode } from "./call/Call.js";
 import { RoomDirectory } from "./components/RoomDirectory.js";
-import type { StereoPeaks } from "./audio/monitor.js";
+import { meterFraction, type StereoPeaks } from "./audio/monitor.js";
 
 const supported =
   typeof navigator.mediaDevices?.getUserMedia === "function" &&
@@ -54,14 +54,50 @@ export function Session({
   name: accountName,
   roomName,
   actions,
+  desktopAccount,
+  primaryRoom = true,
 }: {
   invite: Invitation | null;
   token: string;
   name?: string;
   roomName?: string;
   actions?: ReactNode;
+  desktopAccount?: string;
+  primaryRoom?: boolean;
 }) {
   const { call, state, remotes, localScreen, error, run } = useCall(token);
+  const desktop = desktopAccount !== undefined;
+  const volumeKey = `sharestream:voice-levels:${desktopAccount || "guest"}`;
+  const [levels, setLevels] = useState<Record<string, number>>(() => {
+    if (!desktop) return {};
+    try {
+      const saved = JSON.parse(localStorage.getItem(volumeKey) || "{}");
+      return Object.fromEntries(
+        Object.entries(saved).filter((entry): entry is [string, number] => {
+          const [key, v] = entry;
+          return (
+            /^[a-f0-9]{32}$/.test(key) &&
+            typeof v === "number" &&
+            Number.isFinite(v) &&
+            v >= 0 &&
+            v <= 200
+          );
+        }),
+      );
+    } catch {
+      return {};
+    }
+  });
+  const volumeFor = (peer: string) => levels[call.participantIds.get(peer) || peer] ?? 100;
+  const changeVolume = (peer: string, percent: number) => {
+    const next = { ...levels, [call.participantIds.get(peer) || peer]: percent };
+    setLevels(next);
+    try {
+      localStorage.setItem(volumeKey, JSON.stringify(next));
+    } catch {
+      /* Session-only volume. */
+    }
+  };
   const [watching, setWatching] = useState("");
   const screens = remotes.filter((p) => p.screen && p.media.screen);
   const viewed = screens.find((p) => p.id === watching) || screens[0];
@@ -249,9 +285,39 @@ export function Session({
     [call, invite, input, inputs, outputs, roster.rename, run],
   );
 
+  const [meters, setMeters] = useState<Record<string, number>>({});
+  const reportPeer = useCallback((id: string, peaks: StereoPeaks) => {
+    const count = Math.ceil(12 * meterFraction(Math.max(...peaks)));
+    setMeters((previous) => {
+      if ((previous[id] || 0) === count) return previous;
+      const next = { ...previous };
+      if (count) next[id] = count;
+      else delete next[id];
+      return next;
+    });
+  }, []);
+  const peers = new Map(
+    [...call.members].map((peer) => [call.participantIds.get(peer) || peer, peer]),
+  );
+  const people = [...roster.participants];
+  if (desktop) {
+    for (const [id, peer] of peers) {
+      if (!people.some((p) => p.id === id))
+        people.push({
+          id,
+          name: `Participant ${peer.slice(0, 4)}`,
+          music: null,
+          browser: true,
+          speaking: false,
+          mic: false,
+        });
+    }
+  }
+  const owner = viewed && people.find((p) => p.id === call.participantIds.get(viewed.id))?.name;
+  const RoomHeading = desktop && !primaryRoom ? "h2" : "h1";
   const participants = (
     <section id="participants" aria-label="Participants">
-      <h2 id="participant-heading">Participants · {roster.participants.length}</h2>
+      <h2 id="participant-heading">Participants · {people.length}</h2>
       {roster.unavailable && (
         <p className="small" role="status">
           Participant information is temporarily unavailable. Your media connection is unchanged.
@@ -259,14 +325,15 @@ export function Session({
       )}
       {!state.active && <p className="small">Join the session to see who is here.</p>}
       <ul className="participant-list">
-        {roster.participants.map((p) => {
+        {people.map((p) => {
+          const peer = peers.get(p.id);
           const self = p.id === roster.id;
           const mic = self ? state.mic : p.mic;
           const speaking = mic && (self ? state.speaking : p.speaking);
           return (
             <li key={p.id} className="participant" data-participant-id={p.id}>
               <span className="avatar" aria-hidden="true">
-                {Array.from(p.name)[0]?.toUpperCase()}
+                {initials(p.name)}
               </span>
               <div className="participant-info">
                 <span className="participant-name">
@@ -282,15 +349,37 @@ export function Session({
                         : "Voice only · Plugin not connected"}
                 </span>
               </div>
-              <span className={`participant-mic ${speaking ? "is-speaking" : ""}`}>
-                {!p.browser
-                  ? "Voice not joined"
-                  : speaking
-                    ? "Speaking"
-                    : mic
-                      ? "Mic on"
-                      : "Mic off"}
-              </span>
+              {desktop && peer && !self ? (
+                <div className="peer-controls">
+                  <span className="voice-meter" aria-hidden="true">
+                    {Array.from({ length: 12 }, (_, i) => (
+                      <i key={i} data-lit={i < (meters[peer] || 0)} />
+                    ))}
+                  </span>
+                  <input
+                    type="range"
+                    aria-label={`Voice volume for ${p.name}`}
+                    aria-valuetext={`${volumeFor(peer)}%`}
+                    min={0}
+                    max={200}
+                    step={1}
+                    value={volumeFor(peer)}
+                    onChange={(e) => changeVolume(peer, Number(e.target.value))}
+                    onDoubleClick={() => changeVolume(peer, 100)}
+                  />
+                  <output>{volumeFor(peer)}%</output>
+                </div>
+              ) : (
+                <span className={`participant-mic ${speaking ? "is-speaking" : ""}`}>
+                  {!p.browser
+                    ? "Voice not joined"
+                    : speaking
+                      ? "Speaking"
+                      : mic
+                        ? "Mic on"
+                        : "Mic off"}
+                </span>
+              )}
             </li>
           );
         })}
@@ -301,8 +390,15 @@ export function Session({
     <TooltipProvider delayDuration={250}>
       <main>
         <header className="page-header">
-          <div>
-            <h1>{roomName || (invite ? "Voice & screen" : "Your rooms")}</h1>
+          <div className="room-title">
+            <RoomHeading>
+              {desktop && (
+                <span className="room-hash" aria-hidden="true">
+                  #{" "}
+                </span>
+              )}
+              {roomName || (invite ? "Voice & screen" : "Your rooms")}
+            </RoomHeading>
             <span
               id="status"
               className={`status-badge ${state.state.startsWith("Connected") ? "is-connected" : ""}`}
@@ -314,14 +410,16 @@ export function Session({
           </div>
           {actions}
         </header>
-        <div className="music-context">
-          <span>Music streams through the plugin</span>
-          <span className="small">
-            {roster.participants.find((p) => p.music === "sending")?.name
-              ? `${roster.participants.find((p) => p.music === "sending")!.name} is sending music`
-              : "Voice & screen"}
-          </span>
-        </div>
+        {!desktop && (
+          <div className="music-context">
+            <span>Music streams through the plugin</span>
+            <span className="small">
+              {roster.participants.find((p) => p.music === "sending")?.name
+                ? `${roster.participants.find((p) => p.music === "sending")!.name} is sending music`
+                : "Voice & screen"}
+            </span>
+          </div>
+        )}
         {screens.length > 1 && (
           <Select
             id="screen-select"
@@ -335,6 +433,17 @@ export function Session({
           stream={viewed?.screen || null}
           local={localScreen}
           sharing={!!viewed}
+          caption={
+            desktop
+              ? viewed
+                ? owner
+                  ? `${owner}'s screen`
+                  : "Shared screen"
+                : localScreen
+                  ? "Your screen"
+                  : "Screen share"
+              : undefined
+          }
           error={
             error ||
             (!supported
@@ -344,7 +453,12 @@ export function Session({
           onError={reportError}
           placeholder={
             state.active ? (
-              viewed || localScreen ? null : (
+              viewed || localScreen ? null : desktop ? (
+                <div className="idle-screen">
+                  <ComputerDesktopIcon />
+                  <p>No screen shared</p>
+                </div>
+              ) : (
                 participants
               )
             ) : (
@@ -539,20 +653,30 @@ export function Session({
             </div>
           </div>
         </ScreenStage>
-        {(viewed || localScreen) && <div className="screen-participants">{participants}</div>}
+        {(desktop || viewed || localScreen) && (
+          <div className="screen-participants">{participants}</div>
+        )}
         <RoomVoices
+          onPeerPeaks={desktop ? reportPeer : undefined}
+          levelsByPeer={
+            desktop
+              ? Object.fromEntries(remotes.map((p) => [p.id, volumeFor(p.id) / 100]))
+              : undefined
+          }
           peers={remotes}
           gainDb={volumeDb}
           output={output}
           onPeaks={setVoicePeaks}
           onError={reportError}
         />
-        <footer>
-          <span>
-            <LockClosedIcon />
-            Private room · No recording
-          </span>
-        </footer>
+        {!desktop && (
+          <footer>
+            <span>
+              <LockClosedIcon />
+              Private room · No recording
+            </span>
+          </footer>
+        )}
       </main>
     </TooltipProvider>
   );

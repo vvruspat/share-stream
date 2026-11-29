@@ -48,7 +48,7 @@ void ParticipantPresence::run() {
         if(!previous.isVoid() && (previous["room"]!=body["room"] || previous["token"]!=body["token"])) {
             previous.getDynamicObject()->setProperty("connected",false);post(previous);
         }
-        auto response=post(body);
+        auto response=body.isObject()?post(body):juce::var();
         State next;
         next.room=body["room"].toString();
         if(auto* list=response["participants"].getArray()) {

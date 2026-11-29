@@ -3,6 +3,16 @@ export interface Account {
   username: string;
   name: string;
 }
+export interface RoomMessage {
+  id: number;
+  author: Account;
+  text: string;
+  createdAt: number;
+}
+export interface MessagePage {
+  messages: RoomMessage[];
+  more: boolean;
+}
 export interface SavedAccount {
   user: Account;
   token: string;

@@ -24,9 +24,14 @@ export interface JoinFrame {
   resume: string;
 }
 export type ServerFrame =
-  | { type: "welcome"; peers: string[]; iceServers: IceServer[] }
+  | {
+      type: "welcome";
+      peers: string[];
+      participants?: Record<string, string>;
+      iceServers: IceServer[];
+    }
   | { type: "ice"; iceServers: IceServer[] }
-  | { type: "peer"; id: string }
+  | { type: "peer"; id: string; participant?: string }
   | { type: "left"; id: string }
   | { type: "error"; message: string }
   | IncomingSignal;
@@ -43,7 +48,7 @@ export type SignalPayload =
   | RemoteMedia
   | { description: RTCSessionDescriptionInit }
   | { candidate: RTCIceCandidateInit };
-export const WEB_VERSION = "0.6.0";
+export const WEB_VERSION = "0.7.0";
 // v3 supports independent peer links in group calls.
 export const SIGNAL_VERSION = 3;
 export const MAX_PARTICIPANTS = 8;

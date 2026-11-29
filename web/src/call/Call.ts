@@ -53,6 +53,7 @@ export class Call extends EventTarget {
   state: string;
   pcs: Map<string, PeerConnection>;
   members = new Set<string>();
+  participantIds = new Map<string, string>();
   remoteStates = new Map<string, RemoteMedia>();
   seen: Map<string, number>;
   seq: number;
@@ -202,8 +203,8 @@ export class Call extends EventTarget {
       this.iceServers = m.iceServers;
       this.state = "Room open · waiting for your partner";
       this.changed();
-      for (const id of m.peers) await this.addPeer(id);
-    } else if (m.type === "peer") await this.addPeer(m.id);
+      for (const id of m.peers) await this.addPeer(id, m.participants?.[id]);
+    } else if (m.type === "peer") await this.addPeer(m.id, m.participant);
     else if (m.type === "left" && this.hasPeer(m.id)) {
       this.dropPeer(m.id);
       this.state = this.members.size ? "Connected · encrypted group" : "Partner left · waiting";
@@ -295,7 +296,8 @@ export class Call extends EventTarget {
       .catch((error) => this.emit("error", error instanceof Error ? error.message : String(error)));
     return this.sendChain;
   }
-  async addPeer(id: string) {
+  async addPeer(id: string, participant?: string) {
+    if (participant && /^[a-f0-9]{32}$/.test(participant)) this.participantIds.set(id, participant);
     if (this.members.has(id)) return;
     this.members.add(id);
     this.peer ||= id;
@@ -693,6 +695,7 @@ export class Call extends EventTarget {
         this.emit("track", { peer, channel, stream: null });
       }
       this.members.delete(peer);
+      this.participantIds.delete(peer);
       this.remoteStates.delete(peer);
       this.emit("remoteState", { peer, mic: false, screen: false });
     }

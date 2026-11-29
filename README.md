@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/vvruspat/share-stream/actions/workflows/ci.yml/badge.svg)](https://github.com/vvruspat/share-stream/actions/workflows/ci.yml)
 [![Release](https://github.com/vvruspat/share-stream/actions/workflows/release.yml/badge.svg)](https://github.com/vvruspat/share-stream/actions/workflows/release.yml)
-[![Latest release](https://img.shields.io/github/v/release/vvruspat/share-stream?color=b5f5cf)](https://github.com/vvruspat/share-stream/releases/latest)
+[![Latest release](https://img.shields.io/github/v/release/vvruspat/share-stream?color=f5b550)](https://github.com/vvruspat/share-stream/releases/latest)
 
 [**Download**](https://github.com/vvruspat/share-stream/releases/latest) · [**Voice & screen**](https://stream.whitesquirrel.digital/) · [Development](https://github.com/vvruspat/share-stream/blob/main/CONTRIBUTING.md) · [Releases & deployment](https://github.com/vvruspat/share-stream/blob/main/docs/releases.md)
 
@@ -12,11 +12,9 @@
 
 Native VST3 and standalone receiver for macOS, Windows and Linux; Audio Unit on macOS.
 Default relay: **stream.whitesquirrel.digital:48100 UDP**.
-Version **0.6.0** adds **Share Stream Chat**, a separate macOS app for voice and
-screen sharing. VST3, AU, receiver and Chat share one local login and room.
-**Voice & screen** launches the app directly. Closing a DAW or receiver preserves
-the music connection and Send/Listen role for next launch; an explicit Disconnect
-stays disconnected. Microphone and screen always require a button click.
+In **0.7.0**, **Open Share Stream Chat** brings room messages, voice and shared screens into one macOS app. Room members can read and send messages outside a call. Sign in and select a room in Chat’s sidebar to route VST3/AU music there under your account. The active DAW insert automatically sends stereo audio to the selected room while Chat is running. The local mix passes through at unity. Bypassing the insert, quitting Chat, or signing out stops transmission. Voice and screen stay in their current call until you choose to switch.
+
+In **Participants**, adjust the slider next to each person to set their voice to 0–200% on your output. The standalone music receiver remembers its connection and output settings. Microphone and screen always require a button click.
 
 Settings and room/account actions open separate windows. Room renames synchronize
 across participants. Invitations can be copied as a code or sent to a username;
@@ -24,9 +22,8 @@ the recipient accepts or declines them in the app. Passwords accept any 3+
 characters. Music still supports Float32, PCM24 and Opus 320 kbps, independent
 local monitoring, direct P2P with relay fallback and up to eight participants.
 
-This version is prepared for the next release; production changes arrive through
-the tagged release and Coolify deployment. Current builds target **macOS only**.
-Chat requires **macOS 13+**; the JUCE plugin and receiver retain macOS 12 support.
+Release 0.7.0 targets **macOS only**, on Intel and Apple Silicon.
+Chat and the app-managed plug-in workflow require **macOS 13+**. The standalone music receiver supports macOS 12.
 The existing browser client remains available for compatibility.
 React, TypeScript, Vite+, styled Radix UI and Heroicons are shared with Chat.
 Unprocessed headphone capture remains the default.
@@ -53,11 +50,10 @@ From 0.4.1, the plug-in and receiver check GitHub Releases daily and offer **Dow
 
 ## Постоянные комнаты и аккаунты
 
-Вход в VST/AU, standalone и Chat общий: достаточно логина и пароля в одном из них.
-Пароль — любые три символа или больше. **Voice & screen** запускает установленное
+Для VST3/AU войдите в Chat и выберите комнату на боковой панели. В плагине появятся ваше имя и название комнаты.
+Пароль — любые три символа или больше. **Open Share Stream Chat** запускает установленное
 **Share Stream Chat.app** в текущей комнате. Повторного входа или инвайта не нужно.
-Комнаты, роль и намерение подключения музыки сохраняются после закрытия DAW.
-Микрофон и экран включаются только кнопками. **Disconnect** сохраняет музыку выключенной.
+Активный плагин автоматически отправляет музыку, пока Chat запущен и DAW подаёт звук. Bypass останавливает отправку. Микрофон и экран включаются кнопками в Chat.
 
 Настройки, аккаунты, приглашения и управление комнатами открываются в отдельных
 окнах. Название комнаты синхронизируется у всех участников. **Copy room code**
@@ -74,7 +70,7 @@ From 0.4.1, the plug-in and receiver check GitHub Releases daily and offer **Dow
    VST3/AU установятся в пользовательскую Library, приёмник и Chat — в `~/Applications`.
 2. Перезапустите DAW. Добавьте **Share Stream** на мастер или нужную шину.
    В Logic: Audio FX → Audio Units → Share Stream → Share Stream.
-3. Создайте или выберите комнату, выберите **Send music** и нажмите **Start sending**.
+3. Откройте **Share Stream Chat** из плагина, войдите и выберите или создайте комнату. Включите трек в DAW. Плагин автоматически начнёт передавать его звук.
    Приглашение можно скопировать через **Invite** или меню комнаты.
 4. Передайте приглашение второму участнику. Он запускает **Share Stream.app**,
    открывает приглашение через меню комнаты и явно подключается к музыке.
@@ -82,13 +78,9 @@ From 0.4.1, the plug-in and receiver check GitHub Releases daily and offer **Dow
 5. В standalone кнопка **Settings → Audio output...** открывает выбор аудиовыхода
    и размера буфера. Начните с 128 samples. Приложение открывает только аудиовыход,
    не запрашивает микрофон и не открывает аудиовход.
-6. Для общения нажмите **Voice & screen**, затем включите микрофон или экран в Chat.
-   Статус музыки и список участников показывают подключение. Чтобы поменять роль,
-   сначала остановите текущее соединение, выберите **Send music** или **Listen** и
-   подключитесь снова. Комната сохраняется. Standalone остаётся приёмником.
-7. **Send / local monitor** и **Listen / local monitor** независимо регулируют громкость
-   вашего выхода (от Mute до +6 dB; двойной клик возвращает 0 dB). Уменьшение Send monitor
-   не меняет громкость звука у партнёра. Значения сохраняются в проекте DAW и автоматизируются.
+6. Чтобы направить музыку в другую комнату, выберите её в боковой панели Chat. Чтобы перевести туда и звонок, нажмите **Switch voice to this room**.
+   Уровни L/R в плагине показывают входной сигнал. Для прослушивания музыки используйте standalone-приёмник.
+7. Чтобы остановить передачу из DAW, включите bypass, выключите плагин или завершите Chat.
 
 Готовые архивы подписаны Developer ID Application владельца проекта и проходят Apple
 notarization. Tickets прикреплены к плагинам и приложению; результат конкретной сборки
@@ -97,10 +89,10 @@ macOS может показать обычное подтверждение пе
 
 ## Голос и экран
 
-1. Нажмите **Voice & screen** в плагине или standalone. Браузер откроет ту же комнату;
-   для нового браузерного аккаунта подтвердите его имя. Пароль повторно не нужен.
+1. Нажмите **Open Share Stream Chat** в плагине или **Open room chat** в приёмнике. Откроется та же комната в Share Stream Chat.
+   Историю сообщений видят участники комнаты после входа в аккаунт.
    **Invite → Copy invitation link** копирует единую HTTPS-ссылку:
-   её можно открыть в браузере или вставить через **Open invitation** в меню комнаты плагина/приёмника.
+   её можно открыть в браузере или вставить через **Open invitation** в Chat или приёмнике.
    Код комнаты и параметры аудиосервера находятся только во фрагменте после `#`.
    Старые `sharestream://`-приглашения и 32-символьные коды по-прежнему принимаются.
 2. Нажмите **Microphone** для разговора
@@ -202,7 +194,7 @@ SDP/ICE зашифрованы AES-GCM ключом из кода комнаты
 Relay получает производный идентификатор комнаты, а не код или ключ шифрования.
 Адреса, время и объём трафика видимы серверу. Сервер не хранит аудио. Для комнат, сохранённых в аккаунтах, каталог хранит
 код зашифрованным на диске; оператор сервера может его восстановить.
-Код комнаты сохраняется в проекте DAW/настройках приложения. Create room создаёт новый секрет.
+Chat сохраняет выбранную комнату локально. Плагин записывает в проект DAW качество стрима. Create room создаёт новый секрет.
 Приглашение передаётся отдельно, например в личном сообщении.
 
 ## Repository and releases

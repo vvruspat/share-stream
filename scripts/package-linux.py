@@ -28,7 +28,7 @@ def package(kind):
                        'Terminal=false\nCategories=AudioVideo;Audio;\n')
     icon = staging/'usr/share/icons/hicolor/scalable/apps/share-stream.svg'
     icon.parent.mkdir(parents=True)
-    shutil.copy2(ROOT/'packaging/share-stream.svg', icon)
+    shutil.copy2(ROOT/'web/src/icon.svg', icon)
     docs = staging/'usr/share/doc/share-stream'
     docs.mkdir(parents=True)
     for name in ['README.md', 'THIRD_PARTY.md']:
