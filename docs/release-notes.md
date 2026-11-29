@@ -1,7 +1,7 @@
-# Share Stream 0.8.1
+# Share Stream 0.9.0
 
-Select a room in the Chat sidebar to move the conversation, voice call, shared screen and DAW stream together. An active music listener follows the selection. Your microphone keeps its mute state and an active screen share continues without another picker. Capture starts off when you reopen the app or change accounts.
+In **Participants**, each DAW sender now has a source name, level meter, **Mute / Unmute** button and music volume control. Unmute several people to hear them together, or mute individual sources to switch between mixes. Your choices affect only your playback. Voice volume has its own control.
 
-Participants now shows **Ready · waiting for listeners** when the DAW sender has connected and is waiting for someone to listen. It changes to **Sending music** when a listener connects.
+Double-click a shared screen or use the full-screen button to expand it. Press **Escape** or click the exit button to return to the room.
 
-Download **ShareStream-Setup-macOS.zip**, unzip it and open **Share Stream Setup.app**. Setup installs Chat, VST3 and AU together for Intel and Apple Silicon on macOS 13 or later. Restart Chat and your DAW after updating.
+Update Chat and the DAW plug-in on each Mac to use individually selectable streams. Download **ShareStream-Setup-macOS.zip**, unzip it and open **Share Stream Setup.app**. The installer includes Chat, VST3 and AU for Intel and Apple Silicon on macOS 13 or later. Restart Chat and your DAW after installation.

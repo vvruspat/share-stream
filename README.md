@@ -22,7 +22,7 @@ the recipient accepts or declines them in the app. Passwords accept any 3+
 characters. Music still supports Float32, PCM24 and Opus 320 kbps, independent
 local monitoring, direct P2P with relay fallback and up to eight participants.
 
-Release 0.8.1 targets **macOS only**, on Intel and Apple Silicon.
+Release 0.9.0 targets **macOS only**, on Intel and Apple Silicon.
 Share Stream Chat and Setup require **macOS 13+**.
 The existing browser client remains available for compatibility.
 React, TypeScript, Vite+, styled Radix UI and Heroicons are shared with Chat.
