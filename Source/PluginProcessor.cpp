@@ -5,13 +5,18 @@
 
 static juce::AudioProcessorValueTreeState::ParameterLayout monitorParameters(ShareStreamProcessor::Routing routing) {
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
-    if(routing==ShareStreamProcessor::Routing::desktop)return layout;
-    for(const auto& item:std::array<std::pair<const char*,const char*>,2>{{{"sendMonitorDb","Send monitor"},{"listenMonitorDb","Listen monitor"}}})
-        layout.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID(item.first,1),item.second,
+    auto addGain = [&](const char* id, const char* name) {
+        layout.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID(id,1),name,
             juce::NormalisableRange<float>(-60.0f,6.0f,0.1f),0.0f,
             juce::AudioParameterFloatAttributes().withLabel("dB")
                 .withStringFromValueFunction([](float db,int){return db<=-60?juce::String("Mute"):juce::String(db,1)+" dB";})
                 .withValueFromStringFunction([](const juce::String& value){return value.equalsIgnoreCase("Mute")?-60.0f:value.getFloatValue();})));
+    };
+    if (routing == ShareStreamProcessor::Routing::desktop) addGain("streamGainDb", "Stream volume");
+    else {
+        addGain("sendMonitorDb","Send monitor");
+        addGain("listenMonitorDb","Listen monitor");
+    }
     return layout;
 }
 static float monitorLevel(const std::atomic<float>* value) {
@@ -47,13 +52,15 @@ ShareStreamProcessor::ShareStreamProcessor(Routing routing)
       if (detail) value->setProperty("musicDetail", status);
       if (c.role == sharestream::Role::send && s.running) {
           value->setProperty("daw", dawName());
+          value->setProperty("bufferMs", c.jitterMs);
           value->setProperty("streamId", juce::String::toHexString(s.peerId.data(), static_cast<int>(s.peerId.size()), 0));
           value->setProperty("musicPeak", presencePeak.exchange(0.0f, std::memory_order_relaxed));
       }
       return juce::var(value);
     }) {
     if(!followsDesktop())config.code=sharestream::newRoomCode();
-    if(!followsDesktop()) {
+    if(followsDesktop()) sendMonitorValue=parameters.getRawParameterValue("streamGainDb");
+    else {
         sendMonitorValue=parameters.getRawParameterValue("sendMonitorDb");
         listenMonitorValue=parameters.getRawParameterValue("listenMonitorDb");
     }
@@ -102,10 +109,8 @@ void ShareStreamProcessor::prepareToPlay(double rate,int block) {
     activeWindowUs.store(static_cast<juce::int64>(std::max(1000000.0,3000000.0*block/std::max(1.0,rate))));
     prepared.store(true);
     meterSampleRate.store(rate);
-    if(!followsDesktop()) {
-        monitorGain.reset(rate,0.02);
-        monitorGain.setCurrentAndTargetValue(monitorLevel(listen.load()?listenMonitorValue:sendMonitorValue));
-    }
+    monitorGain.reset(rate,0.02);
+    monitorGain.setCurrentAndTargetValue(monitorLevel(listen.load()?listenMonitorValue:sendMonitorValue));
     engine.prepare(rate,block);
     if(!followsDesktop() && connectionRequested.load() && !engine.isRunning()) {engine.connect(configuration());presence.activate();}
 }
@@ -121,6 +126,7 @@ bool ShareStreamProcessor::isBusesLayoutSupported(const BusesLayout& layout) con
 void ShareStreamProcessor::processBlock(juce::AudioBuffer<float>& audio,juce::MidiBuffer& midi) {
     juce::ScopedNoDenormals noDenormals;
     midi.clear();
+    std::array<float,2> streamPeaks {};
     const bool listening=listen.load();
     if(listening) {
         audio.clear();
@@ -134,7 +140,24 @@ void ShareStreamProcessor::processBlock(juce::AudioBuffer<float>& audio,juce::Mi
         if(followsDesktop()) {
             const bool active=inputs>0 && outputs>0 && audio.getNumSamples()>0 && !isSuspended() && !isNonRealtime();
             lastDawAudio.store(active?static_cast<juce::int64>(juce::Time::getMillisecondCounterHiRes()*1000):0);
-            if(active)engine.process(audio.getArrayOfWritePointers(),outputs,audio.getNumSamples());
+            monitorGain.setTargetValue(monitorLevel(sendMonitorValue));
+            if(active) {
+                std::array<float,256> left, right;
+                float* channels[] = {left.data(), right.data()};
+                const float* input[] = {audio.getReadPointer(0),audio.getReadPointer(std::min(1,outputs-1))};
+                for(int offset=0; offset<audio.getNumSamples(); offset+=256) {
+                    const int count=std::min(256,audio.getNumSamples()-offset);
+                    for(int i=0;i<count;++i) {
+                        const float gain=monitorGain.getNextValue();
+                        for(int ch=0;ch<2;++ch) {
+                            const float sample=input[ch][offset+i]*gain;
+                            channels[ch][i]=sample;
+                            streamPeaks[ch]=std::max(streamPeaks[ch],std::abs(sample));
+                        }
+                    }
+                    engine.process(channels,2,count);
+                }
+            }
         } else engine.process(audio.getArrayOfWritePointers(),outputs,audio.getNumSamples());
     }
     // Capture/send always happens before local monitoring gain. Turning down
@@ -146,11 +169,10 @@ void ShareStreamProcessor::processBlock(juce::AudioBuffer<float>& audio,juce::Mi
             for(int ch=0;ch<audio.getNumChannels();++ch)audio.getWritePointer(ch)[i]*=gain;
         }
     }
-    // Meter the actual local output, after smoothing and monitoring gain. Audio
-    // capture for the remote peer has already happened above this point.
+    // The sender meters the transmitted copy. The receiver meters local playback.
     float blockPeak = 0;
     for (int ch = 0; ch < 2; ++ch) {
-        const auto peak = audio.getNumSamples() > 0 && audio.getNumChannels() > 0
+        const auto peak = followsDesktop() ? streamPeaks[ch] : audio.getNumSamples() > 0 && audio.getNumChannels() > 0
             ? audio.getMagnitude(juce::jmin(ch, audio.getNumChannels()-1), 0, audio.getNumSamples()) : 0.0f;
         monitorPeak[ch].store(peak, std::memory_order_relaxed);
         if (std::isfinite(peak)) blockPeak = std::max(blockPeak, std::min(1.0f, peak));
@@ -195,8 +217,9 @@ void ShareStreamProcessor::saveSession(bool selectRoom) {
         const auto c=configuration();if(!sharestream::parseRoom(c.code))return;
         auto* session=new juce::DynamicObject;
         session->setProperty("quality",static_cast<int>(c.quality));
+        session->setProperty("jitter",c.jitterMs);
         if(!followsDesktop()) {
-            session->setProperty("jitter",c.jitterMs);session->setProperty("role",static_cast<int>(c.role));session->setProperty("connected",connectionRequested.load());
+            session->setProperty("role",static_cast<int>(c.role));session->setProperty("connected",connectionRequested.load());
             session->setProperty("code",juce::String(c.code));session->setProperty("host",juce::String(c.host));
             session->setProperty("port",c.port);session->setProperty("participant",participantToken());
         }
@@ -249,12 +272,13 @@ void ShareStreamProcessor::syncDesktopRoute(bool restorePreferences) {
     next.port=bound?port:sharestream::defaultPort;next.role=sharestream::Role::send;
     if(restorePreferences && user.isObject()) {
         const auto last=store["transports"][juce::Identifier(active)]["plugin"];
+        next.jitterMs=juce::jlimit(5,100,static_cast<int>(last.getProperty("jitter",40)));
         const int quality=last["quality"];if(sharestream::validQuality(quality))next.quality=static_cast<sharestream::AudioQuality>(quality);
     }
     if(routeChanged || restorePreferences) {std::lock_guard configLock(configMutex);config=next;}
     const auto last=lastDawAudio.load();
-    const bool shouldSend=bound && prepared.load() && !isNonRealtime() && last>0 &&
-        juce::Time::getMillisecondCounterHiRes()*1000-last<activeWindowUs.load();
+    // A DAW can skip callbacks for a silent track. Keep the sender ID across the pause.
+    const bool shouldSend=bound && prepared.load() && !isNonRealtime() && !isSuspended() && last>0;
     if(shouldSend && !engine.isRunning()) {
         if(engine.connect(next))presence.activate();
     } else if(!shouldSend && engine.isRunning())engine.disconnect();
@@ -299,6 +323,8 @@ sharestream::Statistics ShareStreamProcessor::statistics() const {
     auto stats=engine.statistics();
     stats.waitingForAudio=connectionRequested.load() && !stats.running;
     stats.running=stats.running || stats.waitingForAudio;
+    if(followsDesktop() && stats.running)
+        stats.waitingForAudio=juce::Time::getMillisecondCounterHiRes()*1000-lastDawAudio.load()>activeWindowUs.load();
     return stats;
 }
 std::array<float,2> ShareStreamProcessor::monitorPeaks() const {
@@ -353,6 +379,10 @@ void ShareStreamProcessor::getStateInformation(juce::MemoryBlock& data) {
         state.setAttribute("connected",connectionRequested.load());
         state.setAttribute("role",static_cast<int>(c.role));state.setAttribute("jitter",c.jitterMs);
     }
+    if(followsDesktop()) {
+        state.setAttribute("streamGainDb",sendMonitorValue->load());
+        state.setAttribute("jitter",c.jitterMs);
+    }
     state.setAttribute("quality",static_cast<int>(c.quality));
     if(!followsDesktop())for(const auto* id:{"sendMonitorDb","listenMonitorDb"})state.setAttribute(id,parameters.getRawParameterValue(id)->load());
     copyXmlToBinary(state,data);
@@ -363,6 +393,10 @@ void ShareStreamProcessor::setStateInformation(const void* data,int size) {
     std::lock_guard lock(lifecycle);
     if(followsDesktop()) {
         auto c=configuration();
+        c.jitterMs=juce::jlimit(5,100,state->getIntAttribute("jitter",c.jitterMs));
+        auto* gain=parameters.getParameter("streamGainDb");
+        const auto db=static_cast<float>(state->getDoubleAttribute("streamGainDb",0));
+        gain->setValueNotifyingHost(gain->convertTo0to1(std::isfinite(db)?juce::jlimit(-60.0f,6.0f,db):0.0f));
         const auto quality=state->getIntAttribute("quality",0);
         c.quality=sharestream::validQuality(quality)?static_cast<sharestream::AudioQuality>(quality):sharestream::AudioQuality::float32;
         setConfiguration(c);

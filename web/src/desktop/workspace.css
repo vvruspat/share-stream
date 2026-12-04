@@ -48,6 +48,9 @@
   justify-content: space-between;
   padding: 12px 6px 8px;
 }
+.sidebar-heading h2 {
+  margin-right: auto;
+}
 .sidebar-heading h2,
 .conversation-heading h2 {
   font-size: 16px;

@@ -70,7 +70,10 @@ void MonitorLookAndFeel::drawButtonText(juce::Graphics& g,juce::TextButton& b,bo
 }
 void MonitorLookAndFeel::drawLinearSlider(juce::Graphics& g,int x,int y,int width,int height,float position,float,float,juce::Slider::SliderStyle,juce::Slider& slider) {
     const float top=y+height*0.5f-5;
-    for(int ch=0;ch<2;++ch) {
+    if(slider.getComponentID()=="stream-volume") {
+        g.setColour(border);g.fillRoundedRectangle(static_cast<float>(x),top+4,static_cast<float>(width),5,2);
+        g.setColour(accent);g.fillRoundedRectangle(static_cast<float>(x),top+4,std::max(0.0f,position-x),5,2);
+    } else for(int ch=0;ch<2;++ch) {
         const float row=top+ch*7;
         g.setColour(border);g.fillRoundedRectangle(static_cast<float>(x),row,static_cast<float>(width),5,2);
         // Signal is in dBFS (-60..0); the thumb uses its independent -60..+6 dB gain scale.
@@ -116,7 +119,7 @@ ShareStreamEditor::ShareStreamEditor(ShareStreamProcessor& p) : AudioProcessorEd
     port.setInputRestrictions(5,"0123456789");
     auto cfg=processor.configuration();server.setText(cfg.host,false);port.setText(juce::String(cfg.port),false);room.setText(cfg.code,false);
     content.addAndMakeVisible(buffer);for(int ms:{5,10,20,40,80,100})buffer.addItem(juce::String(ms)+" ms",ms);
-    buffer.setSelectedId(cfg.jitterMs,juce::dontSendNotification);buffer.onChange=[this]{saveConfiguration();};
+    buffer.setComponentID("network-buffer");buffer.setSelectedId(cfg.jitterMs,juce::dontSendNotification);buffer.onChange=[this]{saveConfiguration();};
     content.addAndMakeVisible(quality);for(int value=0;value<3;++value)quality.addItem(sharestream::qualityName(static_cast<sharestream::AudioQuality>(value)),value+1);
     quality.setSelectedId(static_cast<int>(cfg.quality)+1,juce::dontSendNotification);quality.onChange=[this]{saveConfiguration();};
     quality.setTooltip("The sender chooses the stream format. PCM 24-bit and Opus clip above 0 dBFS.");
@@ -152,13 +155,18 @@ ShareStreamEditor::ShareStreamEditor(ShareStreamProcessor& p) : AudioProcessorEd
         for(auto* button:{&accountMenu,&roomPicker,&roomMenu,&invite,&send,&receive,&connect})button->setVisible(false);
         addAndMakeVisible(appProfile);labelStyle(appProfile);appProfile.setJustificationType(juce::Justification::centredRight);
         content.addAndMakeVisible(appRoom);labelStyle(appRoom,22);appRoom.setColour(juce::Label::textColourId,text);
-        for(auto* item:std::initializer_list<juce::Component*>{&gain,&monitor,&hint})item->setVisible(false);
+        hint.setVisible(false);
+        monitor.setComponentID("stream-volume");monitor.setTitle("Stream volume");
+        monitor.setTooltip("Adjust the sound sent to listeners. Double-click for 0 dB.");
+        monitorAttachment=std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(processor.parameters,"streamGainDb",monitor);
+        bufferLabel.setText("Listener buffer",juce::dontSendNotification);
+        buffer.setTooltip("Minimum playback buffer requested for this stream in Share Stream Chat.");
         collaboration.setButtonText("Open Share Stream Chat");
         collaboration.setColour(juce::TextButton::buttonColourId,accent);
         collaboration.setColour(juce::TextButton::textColourOffId,background);
         appRoom.setFont(juce::Font(juce::FontOptions(25).withStyle("Bold")));
     }
-    setSize(560,processor.followsDesktop()?406:660);updateMode();startTimerHz(20);timerCallback();
+    setSize(560,processor.followsDesktop()?464:660);updateMode();startTimerHz(20);timerCallback();
 }
 ShareStreamEditor::~ShareStreamEditor(){stopTimer();settingsWindow.reset();settingsContent.setLookAndFeel(nullptr);viewport.setViewedComponent(nullptr,false);setLookAndFeel(nullptr);}
 void ShareStreamEditor::showSettings() {
@@ -178,6 +186,7 @@ void ShareStreamEditor::saveConfiguration(){
 }
 void ShareStreamEditor::updateMode(){
     if(processor.followsDesktop()) {
+        buffer.setSelectedId(processor.configuration().jitterMs,juce::dontSendNotification);
         quality.setSelectedId(static_cast<int>(processor.configuration().quality)+1,juce::dontSendNotification);
         return;
     }
@@ -395,7 +404,7 @@ void ShareStreamEditor::timerCallback(){
     lastStats=processor.statistics();const bool running=lastStats.running;
     const bool sending=processor.configuration().role==sharestream::Role::send;
     for(auto* f:{&server,&port,&room})f->setReadOnly(running);
-    newRoom.setEnabled(!running);paste.setEnabled(!running && !directory.busy);buffer.setEnabled(!running);
+    newRoom.setEnabled(!running);paste.setEnabled(!running && !directory.busy);buffer.setEnabled(processor.followsDesktop() || !running);
     send.setEnabled(!running);receive.setEnabled(!running);
     connect.setButtonText(running?(sending?"Stop sending":"Disconnect music"):(sending?"Start sending":"Connect music"));
     connect.setEnabled(running || (!directory.busy && (!processor.followsDesktop() || !config.code.empty())));
@@ -415,7 +424,7 @@ void ShareStreamEditor::timerCallback(){
     if(processor.followsDesktop() && noticeTicks>0)message=notice;
     status.setText(message,juce::dontSendNotification);status.setColour(juce::Label::textColourId,!lastStats.error.empty()?juce::Colour(0xffffb19a):muted);
     const auto rtt=lastStats.direct?lastStats.directRttMs:lastStats.rttMs;
-    stats.setText((lastStats.direct?"Peer RTT ":"Relay RTT ")+(rtt>0?juce::String(rtt,1)+" ms":"-")+"  /  Buffer "+juce::String(lastStats.jitterMs,0)+" ms  /  P2P "+juce::String(lastStats.directPeers)+" / Relay "+juce::String(std::max(0,lastStats.peers-lastStats.directPeers))+"\nPackets "+juce::String(lastStats.packets)+"  /  Lost "+juce::String(lastStats.lost)+"  /  Dropouts "+juce::String(lastStats.underruns),juce::dontSendNotification);
+    stats.setText((lastStats.direct?"Peer RTT ":"Relay RTT ")+(rtt>0?juce::String(rtt,1)+" ms":"-")+"  /  Buffer "+juce::String(processor.followsDesktop()?config.jitterMs:lastStats.jitterMs,0)+" ms  /  P2P "+juce::String(lastStats.directPeers)+" / Relay "+juce::String(std::max(0,lastStats.peers-lastStats.directPeers))+"\nPackets "+juce::String(lastStats.packets)+"  /  Lost "+juce::String(lastStats.lost)+"  /  Dropouts "+juce::String(lastStats.underruns),juce::dontSendNotification);
     if(noticeTicks>0){--noticeTicks;hint.setText(notice,juce::dontSendNotification);}else hint.setText("Only changes what you hear. Others' volume stays the same.",juce::dontSendNotification);
     theme.peaks=processor.monitorPeaks();const auto max=std::max(theme.peaks[0],theme.peaks[1]);
     peak.setText(max>0?"Peak "+juce::String(juce::Decibels::gainToDecibels(max,-100.0f),1)+" dBFS":"Peak -inf dBFS",juce::dontSendNotification);
@@ -453,7 +462,8 @@ void ShareStreamEditor::paintContent(juce::Graphics& g){
         g.setColour(panel);g.fillRoundedRectangle(meterPanel,8);
         g.setColour(border);g.drawRoundedRectangle(meterPanel,8,1);
         g.setColour(text);g.setFont(juce::Font(juce::FontOptions(14).withStyle("Bold")));
-        g.drawText("DAW input",36,122,240,24,juce::Justification::left);
+        g.drawText("Stream output",36,122,240,24,juce::Justification::left);
+        g.drawText("Stream volume",24,214,275,24,juce::Justification::left);
         for(int ch=0;ch<2;++ch) {
             const float y=154.0f+ch*10.0f;
             g.setColour(muted);g.setFont(juce::Font(juce::FontOptions(9)));
@@ -470,7 +480,7 @@ void ShareStreamEditor::paintContent(juce::Graphics& g){
 }
 void ShareStreamEditor::resized(){
     const int width=560;viewport.setBounds(0,71,width,getHeight()-172);
-    monitorY=328;settingsY=24;content.setSize(width,processor.followsDesktop()?215:478);
+    monitorY=328;settingsY=24;content.setSize(width,processor.followsDesktop()?278:478);
     accountMenu.setBounds(374,18,162,36);
     notifications.setBounds(268,18,98,36);
     roomPicker.setBounds(24,32,354,38);invite.setBounds(390,34,90,34);roomMenu.setBounds(492,34,44,34);participants.setBounds(24,78,512,38);
@@ -486,7 +496,7 @@ void ShareStreamEditor::resized(){
         for(auto* c:std::initializer_list<juce::Component*>{&serverLabel,&server,&portLabel,&port,&roomLabel,&room,&newRoom,&paste})c->setVisible(false);
         appProfile.setBounds(272,18,264,36);appRoom.setBounds(51,29,485,44);
         status.setBounds(24,186,512,28);peak.setBounds(300,122,224,24);
-        buffer.setVisible(false);bufferLabel.setVisible(false);
+        gain.setBounds(406,214,130,24);monitor.setBounds(38,235,498,36);
 
     }
     const int y=follower?settingsY-156:settingsY;

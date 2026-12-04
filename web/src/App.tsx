@@ -383,6 +383,7 @@ export function Session({
                   person={p}
                   self={self}
                   output={output}
+                  onPackets={roster.onPackets}
                   playback
                 />
               )}

@@ -259,10 +259,18 @@ int main(int argc,char** argv) {
             process(false);check(!plugin.statistics().running,"persisted room cannot authorize a closed app");
             {
                 std::unique_ptr<juce::AudioProcessorEditor> ui(plugin.createEditor());
+                auto* volume=dynamic_cast<juce::Slider*>(control(*ui,"stream-volume"));
+                check(volume && volume->isVisible(),"sender exposes stream volume");
                 for(auto id:{"account-menu","room-picker","send-role","listen-role","music-connect","local-monitor"}){
                     auto* item=control(*ui,id);check(!item || !item->isVisible(),"sender has no manual transport or monitor controls");
                 }
             }
+            setGain(plugin,"streamGainDb",-6);
+            for (int i=0;i<12;++i) process(false);
+            check(std::abs(plugin.monitorPeaks()[0]-.125f*juce::Decibels::decibelsToGain(-6.0f))<.0001f,"stream gain affects the outgoing samples while local stereo passes through");
+            setGain(plugin,"streamGainDb",-60);
+            for (int i=0;i<12;++i) process(false);
+            check(plugin.monitorPeaks()[1]==0,"sender mute silences the stream");
             desktopPulse();
             advance([&]{return plugin.statistics().relay;},true);
             check(plugin.participantToken()==participant && plugin.configuration().role==Role::send,"automatic sender uses app identity");
@@ -271,11 +279,36 @@ int main(int argc,char** argv) {
             juce::MemoryBlock state;juce::AudioProcessor::copyXmlToBinary(legacy,state);
             plugin.setStateInformation(state.getData(),static_cast<int>(state.getSize()));process(false);
             check(plugin.configuration().code==c.code && plugin.configuration().role==Role::send && plugin.statistics().running,"legacy projects cannot override automatic sending");
+            {
+                std::unique_ptr<juce::AudioProcessorEditor> ui(plugin.createEditor());
+                juce::TextButton* settings=nullptr;
+                for(auto* child:ui->getChildren())if(auto* button=dynamic_cast<juce::TextButton*>(child);button && button->getButtonText()=="Settings")settings=button;
+                check(settings && settings->isVisible(),"Settings is visible on the DAW sender");
+                settings->onClick();
+                juce::ComboBox* buffer=nullptr;
+                for(auto i=0;i<juce::TopLevelWindow::getNumTopLevelWindows();++i) {
+                    auto* window=juce::TopLevelWindow::getTopLevelWindow(i);
+                    if(window->isVisible() && window->getName().contains("Settings"))
+                        buffer=dynamic_cast<juce::ComboBox*>(control(*window,"network-buffer"));
+                }
+                check(buffer && buffer->isShowing() && buffer->isEnabled(),"the active sender can change the buffer in Settings");
+                buffer->setSelectedId(80,juce::sendNotificationSync);
+                check(plugin.configuration().jitterMs==80,"Settings applies the selected buffer");
+            }
+            auto adjusted=plugin.configuration();
+            setGain(plugin,"streamGainDb",-9);
+            plugin.getStateInformation(state);
+            adjusted.jitterMs=5;plugin.setConfiguration(adjusted);setGain(plugin,"streamGainDb",0);
+            plugin.setStateInformation(state.getData(),static_cast<int>(state.getSize()));
+            check(plugin.configuration().jitterMs==80 && std::abs(plugin.parameters.getRawParameterValue("streamGainDb")->load()+9)<.001f,"sender buffer and volume survive project recall");
             c.code=newRoomCode();const auto next=publishTestRoom(c,account,"Mix B");desktopPulse();
             advance([&]{return plugin.participantToken()==next && plugin.statistics().relay;},true);
             advance([&]{return !plugin.statistics().running;},true,true);
             advance([&]{return plugin.statistics().relay;},true);
-            advance([&]{return !plugin.statistics().running;},false);
+            const auto stableId=plugin.statistics().peerId;
+            desktopPulse();
+            advance([&]{return plugin.statistics().waitingForAudio;},false);
+            check(plugin.statistics().running && plugin.statistics().peerId==stableId,"a pause in DAW callbacks retains the sender and listener subscription");
             desktopPulse();advance([&]{return plugin.statistics().relay;},true);
             plugin.releaseResources();check(!plugin.statistics().running,"DAW deactivation stops transport");
             plugin.prepareToPlay(48000,128);advance([&]{return plugin.statistics().relay;},true);

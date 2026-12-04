@@ -43,7 +43,7 @@ export interface DesktopBridge {
   selectAccount(id: string): Promise<void>;
   checkUpdates(): Promise<string>;
   setStageFullscreen(active: boolean): Promise<boolean>;
-  listenMusic(account: string, code: string, sender?: string): Promise<string>;
+  listenMusic(account: string, code: string, sender?: string, bufferMs?: number): Promise<string>;
   readMusic(id: string): Promise<Uint8Array | null>;
   stopMusic(id: string): void;
   selectRoom(account: string, code: string): Promise<void>;

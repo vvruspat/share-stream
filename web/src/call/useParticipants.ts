@@ -51,6 +51,10 @@ export function useParticipants(
   const [roster, setRoster] = useState<{ code: string; people: Participant[] } | null>(null);
   const [id, setId] = useState("");
   const [unavailable, setUnavailable] = useState(false);
+  const packets = useRef(new Map<string, { stream: string; at: number }>());
+  const onPackets = useCallback((id: string, stream: string) => {
+    packets.current.set(id, { stream, at: performance.now() });
+  }, []);
   const pendingName = useRef<string | undefined>(undefined);
   const latest = useRef({ mic, speaking });
   latest.current = { mic, speaking };
@@ -73,6 +77,7 @@ export function useParticipants(
     };
   }, [token]);
   useEffect(() => {
+    packets.current.clear();
     setRoster(null);
     setUnavailable(false);
     if (!code || !active) return;
@@ -81,6 +86,34 @@ export function useParticipants(
     const abort = new AbortController();
     let room = "";
     let lastUpdate = 0;
+    let previous: Participant[] = [];
+    function applyRoster(incoming: Participant[]) {
+      const now = performance.now();
+      const people = [...incoming];
+      for (const old of previous) {
+        const heard = packets.current.get(old.id);
+        if (!heard) continue;
+        if (now - heard.at > 1500 || heard.stream !== old.streamId) {
+          packets.current.delete(old.id);
+          continue;
+        }
+        const index = people.findIndex((person) => person.id === old.id);
+        const fresh = people[index];
+        if (fresh?.streamId) continue;
+        // A live UDP sender can outlast its HTTP presence. Keep the same player mounted.
+        const playing: Participant = {
+          ...(fresh ?? { ...old, browser: false, mic: false, speaking: false }),
+          streamId: heard.stream,
+          daw: old.daw,
+          bufferMs: old.bufferMs,
+          music: "sending",
+        };
+        if (index < 0) people.push(playing);
+        else people[index] = playing;
+      }
+      previous = people;
+      setRoster({ code: code!, people });
+    }
     const update = async () => {
       try {
         room ||= (await roomKeys(code)).room;
@@ -108,14 +141,14 @@ export function useParticipants(
           : ((await response!.json()) as { participants: Participant[] });
         if (!disposed) {
           lastUpdate = Date.now();
-          setRoster({ code, people: data.participants });
+          applyRoster(data.participants);
           setUnavailable(false);
           if (pendingName.current === name) pendingName.current = undefined;
         }
       } catch {
         if (!disposed) {
           setUnavailable(true);
-          if (Date.now() - lastUpdate > 8000) setRoster(null);
+          if (Date.now() - lastUpdate > 8000) applyRoster([]);
         }
       } finally {
         if (!disposed) timer = setTimeout(() => void update(), 1000);
@@ -148,6 +181,7 @@ export function useParticipants(
     participants: active && roster && roster.code === code ? roster.people : emptyRoster,
     id,
     rename,
+    onPackets,
     unavailable,
   };
 }

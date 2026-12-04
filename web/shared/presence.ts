@@ -22,6 +22,7 @@ export interface Participant {
   music: MusicState;
   musicDetail?: MusicDetail;
   streamId?: string;
+  bufferMs?: number;
   daw?: string;
   musicPeak?: number;
   browser: boolean;
@@ -36,6 +37,7 @@ export interface PresenceUpdate {
   music?: MusicState;
   musicDetail?: MusicDetail;
   streamId?: string;
+  bufferMs?: number;
   daw?: string;
   musicPeak?: number;
   mic?: boolean;

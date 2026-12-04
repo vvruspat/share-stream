@@ -94,6 +94,7 @@ export class Directory {
       CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, username TEXT UNIQUE NOT NULL, name TEXT NOT NULL, salt TEXT NOT NULL, password TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), expires INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS saved_rooms (id TEXT PRIMARY KEY, name TEXT NOT NULL, secret TEXT NOT NULL, host TEXT NOT NULL, port INTEGER NOT NULL, owner_id TEXT NOT NULL REFERENCES users(id));
+      CREATE TABLE IF NOT EXISTS deleted_rooms (id TEXT PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS members (room_id TEXT NOT NULL REFERENCES saved_rooms(id), user_id TEXT NOT NULL REFERENCES users(id), participant TEXT NOT NULL, PRIMARY KEY(room_id, user_id));
       CREATE TABLE IF NOT EXISTS room_invitations (id TEXT PRIMARY KEY, room_id TEXT NOT NULL REFERENCES saved_rooms(id), user_id TEXT NOT NULL REFERENCES users(id), inviter_id TEXT NOT NULL REFERENCES users(id), created INTEGER NOT NULL, UNIQUE(room_id, user_id));
       CREATE TABLE IF NOT EXISTS room_messages (
@@ -474,6 +475,7 @@ export class Directory {
     const code = text(body.code, 32).toLowerCase();
     if (!/^[a-f0-9]{32}$/.test(code)) throw new DirectoryError("Invalid room invitation.");
     const id = hash(`ShareStream-call-room-v1:${code}`);
+    if (this.roomDeleted(id)) throw new DirectoryError("This room was deleted.", 410);
     const existing = this.db.prepare("SELECT id FROM saved_rooms WHERE id = ?").get(id);
     if (existing && create)
       throw new DirectoryError("This room already exists. Save its invitation instead.", 409);
@@ -491,6 +493,41 @@ export class Directory {
     }
     this.addMember(id, user.id);
     return id;
+  }
+  roomDeleted(room: string) {
+    return !!this.db.prepare("SELECT 1 FROM deleted_rooms WHERE id = ?").get(room);
+  }
+  leaveRoom(user: Account, room: string) {
+    this.transaction(() => {
+      this.handoffRoom(user.id, room);
+      const owner = this.db.prepare("SELECT owner_id FROM saved_rooms WHERE id = ?").get(room);
+      // The creator can disconnect and return to manage the room later.
+      if (owner?.owner_id === user.id) return;
+      this.db
+        .prepare("DELETE FROM browser_handoffs WHERE user_id = ? AND room_id = ?")
+        .run(user.id, room);
+      this.db
+        .prepare("DELETE FROM browser_tickets WHERE user_id = ? AND room_id = ?")
+        .run(user.id, room);
+      this.db.prepare("DELETE FROM members WHERE user_id = ? AND room_id = ?").run(user.id, room);
+    });
+  }
+  deleteRoom(user: Account, room: string) {
+    this.transaction(() => {
+      const row = this.db.prepare("SELECT owner_id FROM saved_rooms WHERE id = ?").get(room);
+      if (row?.owner_id !== user.id)
+        throw new DirectoryError("Only the room creator can delete this room.", 403);
+      for (const table of [
+        "browser_handoffs",
+        "browser_tickets",
+        "room_invitations",
+        "room_messages",
+        "members",
+      ])
+        this.db.prepare(`DELETE FROM ${table} WHERE room_id = ?`).run(room);
+      this.db.prepare("DELETE FROM saved_rooms WHERE id = ?").run(room);
+      this.db.prepare("INSERT INTO deleted_rooms VALUES (?)").run(room);
+    });
   }
   private addMember(room: string, user: string) {
     const existing = this.db

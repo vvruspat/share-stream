@@ -13,6 +13,7 @@ export function ParticipantMusic({
   person,
   playback,
   self,
+  onPackets,
   output = "",
 }: {
   account: string;
@@ -20,6 +21,7 @@ export function ParticipantMusic({
   person: Participant;
   playback: boolean;
   self: boolean;
+  onPackets?: (id: string, stream: string) => void;
   output?: string;
 }) {
   const oldKey = `sharestream:music:${account || "guest"}`;
@@ -34,6 +36,7 @@ export function ParticipantMusic({
   const [db, setDb] = useState(() => Math.min(6, Math.max(-60, Number(stored(":db")) || 0)));
   const [livePeak, setLivePeak] = useState<number | null>(null);
   const sourceId = person.streamId;
+  const bufferMs = person.bufferMs ?? 40;
   // The separate Participants window controls the main window's player.
   useEffect(() => {
     const changed = (e: StorageEvent) => {
@@ -44,6 +47,8 @@ export function ParticipantMusic({
     return () => window.removeEventListener("storage", changed);
   }, [key]);
   const [status, setStatus] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const retryDelay = useRef(500);
   const context = useRef<AudioContext | null>(null);
   const gain = useRef<GainNode | null>(null);
   const initialDb = useRef(db);
@@ -51,6 +56,7 @@ export function ParticipantMusic({
   useEffect(() => {
     if (!enabled || !playback) return;
     let live = true;
+    let retry: ReturnType<typeof setTimeout> | undefined;
     let session = "";
     const audio = new AudioContext({ latencyHint: "interactive", sampleRate: 48000 });
     context.current = audio;
@@ -63,7 +69,7 @@ export function ParticipantMusic({
     async function play() {
       await audio.resume();
       if (!live) return;
-      session = await bridge.listenMusic(account, code, sourceId);
+      session = await bridge.listenMusic(account, code, sourceId, bufferMs);
       if (!live) {
         bridge.stopMusic(session);
         return;
@@ -79,10 +85,12 @@ export function ParticipantMusic({
         const data = new Float32Array(bytes.buffer, bytes.byteOffset, 961);
         if (receiving !== Boolean(data[0])) {
           receiving = Boolean(data[0]);
+          if (receiving) retryDelay.current = 500;
           setStatus(receiving ? "Playing DAW music" : "Waiting for music");
         }
         for (let i = 1; i < data.length; ++i) peak = Math.max(peak, Math.abs(data[i]));
         if (performance.now() - meterAt >= 80) {
+          if (receiving && sourceId) onPackets?.(person.id, sourceId);
           setLivePeak(receiving ? peak : null);
           meterAt = performance.now();
           peak = 0;
@@ -110,27 +118,28 @@ export function ParticipantMusic({
       // A room switch can close the old IPC reader before React sees the new model.
       const model = await bridge.model().catch(() => null);
       if (live && (!model || (model.active === account && model.launch?.code === code))) {
-        setStatus("Could not play this stream. Unmute to retry.");
-        localStorage.setItem(key, "off");
-        setEnabled(false);
+        setStatus("Reconnecting to DAW audio…");
+        retry = setTimeout(() => setAttempt((n) => n + 1), retryDelay.current);
+        retryDelay.current = Math.min(5000, retryDelay.current * 2);
       }
     });
     return () => {
       live = false;
+      clearTimeout(retry);
       if (session) bridge.stopMusic(session);
       volume.disconnect();
       gain.current = null;
       context.current = null;
       void audio.close().catch(() => {});
     };
-  }, [enabled, playback, sourceId, account, code, key]);
+  }, [enabled, playback, sourceId, bufferMs, account, code, onPackets, person.id, attempt]);
   useEffect(() => {
     if (!context.current || !("setSinkId" in context.current)) return;
     const audio = context.current as AudioContext & { setSinkId: (id: string) => Promise<void> };
     void audio.setSinkId(output).catch(() => {
       if (context.current === audio && output) void audio.setSinkId("").catch(() => {});
     });
-  }, [output, enabled, playback, sourceId, code]);
+  }, [output, enabled, playback, sourceId, bufferMs, code, attempt]);
   useEffect(() => {
     if (gain.current && context.current)
       gain.current.gain.setTargetAtTime(monitorGain(db), context.current.currentTime, 0.01);
@@ -189,9 +198,7 @@ export function ParticipantMusic({
           <output>{monitorLabel(db)}</output>
         </label>
       )}
-      {playback && status && (enabled || status.startsWith("Could not")) && (
-        <small role="status">{status}</small>
-      )}
+      {playback && status && enabled && <small role="status">{status}</small>}
     </div>
   );
 }

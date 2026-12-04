@@ -84,6 +84,9 @@ test("invalid credentials, oversized names and malformed telemetry are rejected"
     { musicPeak: -1 },
     { musicPeak: NaN },
     { streamId: "short" },
+    { bufferMs: 0 },
+    { bufferMs: 101 },
+    { bufferMs: 5.5 },
     { daw: "a".repeat(65) },
     { daw: "a\nb" },
   ])
@@ -107,10 +110,17 @@ test("DAW metadata follows the sender across browser heartbeats, reconnection an
   let now = 10000;
   const registry = new PresenceRegistry(() => now);
   const browser: PresenceUpdate = { room, token, source: "browser", connected: true };
-  const current = { ...plugin, streamId: "c".repeat(32), daw: "Logic Pro", musicPeak: 0.5 };
+  const current = {
+    ...plugin,
+    streamId: "c".repeat(32),
+    daw: "Logic Pro",
+    bufferMs: 80,
+    musicPeak: 0.5,
+  };
   registry.update(current);
   const [person] = registry.update(browser);
   assert.equal(person.daw, "Logic Pro");
+  assert.equal(person.bufferMs, 80);
   assert.equal(person.musicPeak, 0.5);
   assert.equal(person.streamId, current.streamId);
   registry.update({ ...current, streamId: "d".repeat(32) });
@@ -123,4 +133,5 @@ test("DAW metadata follows the sender across browser heartbeats, reconnection an
   assert.equal(expired.streamId, undefined);
   assert.equal(expired.musicPeak, undefined);
   assert.equal(expired.daw, undefined);
+  assert.equal(expired.bufferMs, undefined);
 });

@@ -15,6 +15,8 @@ int receiveDesktopMusic(std::istream& input, std::ostream& output) {
     config.host = route["host"].toString().toStdString();
     config.port = static_cast<int>(route["port"]);
     config.role = Role::receive;
+    config.jitterMs = static_cast<int>(route.getProperty("bufferMs",40));
+    if(config.jitterMs < 5 || config.jitterMs > 100)return 1;
     if (route.hasProperty("sender")) {
         const auto sender = route["sender"].toString();
         if (sender.length() != 32 || !sender.containsOnly("0123456789abcdef")) return 1;
@@ -31,11 +33,13 @@ int receiveDesktopMusic(std::istream& input, std::ostream& output) {
     std::array<float, 1 + 2 * frames> block{};
     float* channels[] = {block.data() + 1, block.data() + 1 + frames};
     auto deadline = std::chrono::steady_clock::now();
+    uint64_t previousPackets = 0;
     for (unsigned tick = 0; output.good(); ++tick) {
         if (tick % 25 == 0) {
             const auto stats = engine.statistics();
             if (!stats.error.empty()) return 1;
-            block[0] = stats.peer && stats.packets > 0 ? 1.0f : 0.0f;
+            block[0] = stats.packets > previousPackets ? 1.0f : 0.0f;
+            previousPackets = stats.packets;
         }
         std::fill(block.begin() + 1, block.end(), 0.0f);
         engine.process(channels, 2, frames);

@@ -25,6 +25,7 @@ export class PresenceRegistry {
           delete entry.musicDetail;
           delete entry.streamId;
           delete entry.daw;
+          delete entry.bufferMs;
           delete entry.musicPeak;
         }
         if (entry.browserAt < cutoff) {
@@ -46,6 +47,8 @@ export class PresenceRegistry {
       (m.music !== undefined && ![null, "sending", "listening", "connecting"].includes(m.music)) ||
       (m.streamId !== undefined &&
         (typeof m.streamId !== "string" || !/^[a-f0-9]{32}$/.test(m.streamId))) ||
+      (m.bufferMs !== undefined &&
+        (!Number.isInteger(m.bufferMs) || m.bufferMs < 5 || m.bufferMs > 100)) ||
       (m.daw !== undefined &&
         (typeof m.daw !== "string" ||
           m.daw.length > 64 ||
@@ -94,10 +97,12 @@ export class PresenceRegistry {
         if (m.connected && m.streamId) {
           entry.streamId = m.streamId;
           entry.daw = m.daw || "DAW";
+          entry.bufferMs = m.bufferMs;
           entry.musicPeak = m.musicPeak ?? 0;
         } else {
           delete entry.streamId;
           delete entry.daw;
+          delete entry.bufferMs;
           delete entry.musicPeak;
         }
         entry.music = m.connected ? m.music || "connecting" : null;

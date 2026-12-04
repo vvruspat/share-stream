@@ -139,6 +139,26 @@ test(
         .toBe(true);
       await invite.getByRole("button", { name: "Close", exact: true }).click();
       await require("./roomMusic.cjs")(application, main, root, nativeBuild, expect, env);
+      await rooms.getByRole("button", { name: "Leave room", exact: true }).click();
+      await rooms.getByRole("button", { name: "Confirm leave" }).click();
+      await expect
+        .poll(() => main.evaluate(async () => (await window.shareStreamDesktop.model()).launch))
+        .toBeNull();
+      const joinReady = application.waitForEvent("window");
+      await main.getByRole("button", { name: "Join room by code" }).click();
+      const joinRoom = await joinReady;
+      await joinRoom.getByLabel("Invitation code or link").fill(selected.launch.code);
+      await joinRoom.getByRole("button", { name: "Join room", exact: true }).click();
+      await main.getByRole("heading", { name: "Desktop mix", exact: true, level: 1 }).waitFor();
+      await rooms.getByRole("button", { name: "Delete room", exact: true }).click();
+      await rooms.getByRole("button", { name: "Confirm deletion" }).click();
+      await expect(
+        main.getByRole("navigation").getByRole("button", { name: "Desktop mix", exact: true }),
+      ).toHaveCount(0);
+      assert.equal(
+        JSON.parse(await readFile(env.SHARE_STREAM_ACCOUNT_FILE, "utf8")).musicRoom,
+        null,
+      );
       const accountAgain = application.waitForEvent("window");
       await main.getByRole("button", { name: "desktop_test", exact: true }).click();
       const signing = await accountAgain;

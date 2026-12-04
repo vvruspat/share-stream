@@ -402,19 +402,27 @@ else {
           throw new Error("Open the main window.");
         return setStageFullscreen(window, active);
       });
-      ipcMain.handle("sharestream:listen", (event, account, code, source?: string) => {
-        if (trusted(event) !== windows.get("main")) throw new Error("Open the main window.");
-        const route = musicRoute();
-        if (!route || route.account !== account || route.code !== code)
-          throw new Error("Select a music room first.");
-        if (source !== undefined && (typeof source !== "string" || !/^[a-f0-9]{32}$/.test(source)))
-          throw new Error("Invalid DAW stream.");
-        for (const r of receivers.values()) if (r.sender === source) stopMusic(r.id);
-        if (receivers.size >= 8) throw new Error("Too many DAW streams.");
-        const receiver = new MusicReceiver(helperBinary(), route, source);
-        receivers.set(receiver.id, receiver);
-        return receiver.id;
-      });
+      ipcMain.handle(
+        "sharestream:listen",
+        (event, account, code, source?: string, bufferMs = 40) => {
+          if (trusted(event) !== windows.get("main")) throw new Error("Open the main window.");
+          const route = musicRoute();
+          if (!route || route.account !== account || route.code !== code)
+            throw new Error("Select a music room first.");
+          if (
+            source !== undefined &&
+            (typeof source !== "string" || !/^[a-f0-9]{32}$/.test(source))
+          )
+            throw new Error("Invalid DAW stream.");
+          if (!Number.isInteger(bufferMs) || bufferMs < 5 || bufferMs > 100)
+            throw new Error("Invalid playback buffer.");
+          for (const r of receivers.values()) if (r.sender === source) stopMusic(r.id);
+          if (receivers.size >= 8) throw new Error("Too many DAW streams.");
+          const receiver = new MusicReceiver(helperBinary(), route, source, bufferMs);
+          receivers.set(receiver.id, receiver);
+          return receiver.id;
+        },
+      );
       ipcMain.handle("sharestream:music-block", (event, id) => {
         if (trusted(event) !== windows.get("main")) return null;
         return receivers.get(id)?.read() ?? null;
