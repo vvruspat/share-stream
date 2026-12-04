@@ -8,6 +8,7 @@ import {
   UserPlusIcon,
   HashtagIcon,
   PlusIcon,
+  ArrowRightEndOnRectangleIcon,
 } from "@heroicons/react/24/outline";
 import { initials } from "../call/profile.js";
 import { ParticipantMusic } from "./ParticipantMusic.js";
@@ -45,7 +46,7 @@ const titles: Record<DesktopWindow, string> = {
   rooms: "Your rooms",
   account: "Account",
   create: "Create room",
-  join: "Open invitation",
+  join: "Join room by code",
   rename: "Rename room",
   invite: "Invite people",
   notifications: "Invitations",
@@ -94,6 +95,15 @@ function DesktopWorkspace({ model }: { model: DesktopModel }) {
           <h2>Rooms</h2>
           <Button
             variant="ghost"
+            title="Join room by code"
+            aria-label="Join room by code"
+            onClick={() => open(user ? "join" : "account")}
+          >
+            <ArrowRightEndOnRectangleIcon />
+          </Button>
+          <Button
+            variant="ghost"
+            title="Create room"
             aria-label="Create room"
             onClick={() => open(user ? "create" : "account")}
           >
@@ -207,6 +217,11 @@ function DesktopPanel({ model, kind }: { model: DesktopModel; kind: DesktopWindo
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [removal, setRemoval] = useState<{
+    id: string;
+    account: string;
+    action: "leave" | "delete";
+  } | null>(null);
   const [voice, setVoice] = useState(defaults);
   const [roster, setRoster] = useState<{ people: Participant[]; self: string; roomCode?: string }>({
     people: [],
@@ -396,6 +411,56 @@ function DesktopPanel({ model, kind }: { model: DesktopModel; kind: DesktopWindo
             )}
           </>
         )}
+        {kind === "rooms" &&
+          room &&
+          (removal?.id === room.id && removal.account === model.active ? (
+            <section aria-label="Confirm room action">
+              <p>
+                {removal.action === "delete"
+                  ? `Delete “${room.name}” and its messages for everyone? Its invitations will stop working.`
+                  : room.owner
+                    ? `Disconnect from “${room.name}”? You can reopen it from your rooms.`
+                    : `Leave “${room.name}”? You can rejoin with its invitation code.`}
+              </p>
+              <div className="desktop-actions">
+                <Button variant="ghost" disabled={busy} onClick={() => setRemoval(null)}>
+                  Cancel
+                </Button>
+                <Button
+                  disabled={busy}
+                  onClick={() =>
+                    void run(async () => {
+                      const path = `/api/rooms/${room.id}`;
+                      if (removal.action === "delete") await bridge.request(path, "DELETE");
+                      else await bridge.request(path + "/leave", "POST", {});
+                      setRemoval(null);
+                    })
+                  }
+                >
+                  {removal.action === "delete" ? "Confirm deletion" : "Confirm leave"}
+                </Button>
+              </div>
+            </section>
+          ) : (
+            <div className="desktop-actions">
+              <Button
+                variant="ghost"
+                onClick={() => setRemoval({ id: room.id, account: model.active, action: "leave" })}
+              >
+                Leave room
+              </Button>
+              {room.owner && (
+                <Button
+                  variant="ghost"
+                  onClick={() =>
+                    setRemoval({ id: room.id, account: model.active, action: "delete" })
+                  }
+                >
+                  Delete room
+                </Button>
+              )}
+            </div>
+          ))}
         {["create", "join", "rename"].includes(kind) && (
           <form onSubmit={submit}>
             {field}

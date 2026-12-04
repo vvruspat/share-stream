@@ -1,6 +1,7 @@
 // Exercise the packaged audio path with a real UDP relay and a stereo test sender.
 const assert = require("node:assert/strict");
 const { spawn } = require("node:child_process");
+const { createServer } = require("node:http");
 const { once } = require("node:events");
 const { createInterface } = require("node:readline");
 const { randomBytes } = require("node:crypto");
@@ -27,7 +28,24 @@ module.exports = async function testRoomMusic(application, main, root, build, ex
   );
   const plugins = [];
   let lease;
+  let hidePlugin = false;
+  const presence = createServer(async (req, res) => {
+    const parts = [];
+    for await (const part of req) parts.push(part);
+    if (hidePlugin) {
+      res.writeHead(503).end();
+      return;
+    }
+    const response = await fetch(env.SHARE_STREAM_DIRECTORY_URL + "/api/presence", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: Buffer.concat(parts),
+    });
+    res.writeHead(response.status).end(await response.text());
+  });
   try {
+    presence.listen(0, "127.0.0.1");
+    await once(presence, "listening");
     const port = Number((await once(createInterface({ input: relay.stdout }), "line"))[0]);
     const code = randomBytes(16).toString("hex");
     await main.evaluate(
@@ -80,7 +98,10 @@ module.exports = async function testRoomMusic(application, main, root, build, ex
             env: {
               ...env,
               SHARE_STREAM_ACCOUNT_FILE: file,
-              SHARE_STREAM_PRESENCE_URL: env.SHARE_STREAM_DIRECTORY_URL + "/api/presence",
+              SHARE_STREAM_PRESENCE_URL:
+                file === other
+                  ? `http://127.0.0.1:${presence.address().port}/`
+                  : env.SHARE_STREAM_DIRECTORY_URL + "/api/presence",
             },
             stdio: "ignore",
           },
@@ -110,6 +131,12 @@ module.exports = async function testRoomMusic(application, main, root, build, ex
     await button(second, false).click();
     await receive(1);
     await receive(0);
+    // Exceed the registry TTL while the second sender continues sending real UDP audio.
+    hidePlugin = true;
+    await new Promise((resolve) => setTimeout(resolve, 10500));
+    await expect(button(second, true)).toBeVisible();
+    await receive(1);
+    hidePlugin = false;
     const panelReady = application.waitForEvent("window");
     await main.getByRole("button", { name: "Participants window" }).click();
     const panel = await panelReady;
@@ -143,6 +170,7 @@ module.exports = async function testRoomMusic(application, main, root, build, ex
     await button(first, false).waitFor();
     await receive(1);
   } finally {
+    presence.close();
     clearInterval(lease);
     for (const plugin of plugins) plugin.kill();
     relay.kill();

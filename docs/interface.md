@@ -19,6 +19,10 @@ and receiver jitter-buffer behavior remain independent of room membership.
 
 ## Desktop workspace
 
+Use the buttons beside Rooms to create a room or join by invitation code.
+In Manage rooms, members can leave the selected room. Owners can disconnect
+and keep it in their list, or delete it for everyone after confirmation.
+
 Choose a room on the left. The centre shows the current call and the selected
 shared screen. Room messages stay open on the right. At narrow window sizes
 the conversation moves below the call. Each remote voice has a post-gain
@@ -32,7 +36,10 @@ the slider to restore 100%.
 The plug-in displays the current desktop account and room. Use **Open Share Stream
 Chat** to sign in or choose a room. VST3 and AU send automatically while the
 desktop app is running and the host is feeding live input. The stereo meter shows
-the DAW input level. Bypass, deactivation, offline rendering, and quitting Chat
+the transmitted stereo level. Stream volume adjusts the outgoing audio from Mute
+(−60 dB) to +6 dB. Double-click restores unity gain. Settings lets the sender
+choose the minimum playback buffer for this stream in Chat (5–100 ms).
+Bypass, deactivation, offline rendering, and quitting Chat
 stop transmission. Reopening the plug-in editor has no effect on routing. Old
 Listen projects load as send-only inserts and pass the local mix through at unity.
 

@@ -275,6 +275,15 @@ export function createService({
         ) {
           const [, , , id, action] = req.url.split("/");
           selected = directory.respondToInvitation(user, id, action === "accept");
+        } else if (req.method === "POST" && /^\/api\/rooms\/[a-f0-9]{64}\/leave$/.test(req.url)) {
+          directory.leaveRoom(user, req.url.split("/")[3]);
+        } else if (req.method === "DELETE" && /^\/api\/rooms\/[a-f0-9]{64}$/.test(req.url)) {
+          const room = req.url.split("/")[3];
+          directory.deleteRoom(user, room);
+          for (const member of rooms.get(room)?.values() ?? []) {
+            send(member.ws, { type: "error", message: "This room was deleted." });
+            member.ws.close(1008, "Room deleted");
+          }
         } else {
           const match = /^\/api\/rooms\/([a-f0-9]{64})(\/invitations)?$/.exec(req.url);
           if (!match || (match[2] ? req.method !== "POST" : req.method !== "PATCH"))
@@ -443,6 +452,11 @@ export function createService({
             return;
           }
           if (!isJoin(m)) throw new Error("Invalid join");
+          if (directory.roomDeleted(m.room)) {
+            send(ws, { type: "error", message: "This room was deleted." });
+            ws.close(1008, "Room deleted");
+            return;
+          }
           let members = rooms.get(m.room);
           if (!members && rooms.size >= maxRooms) {
             send(ws, { type: "error", message: "Service busy. Try again shortly." });

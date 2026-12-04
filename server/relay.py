@@ -51,6 +51,14 @@ class Relay(asyncio.DatagramProtocol):
 
     def connection_made(self, transport):
         self.transport = transport
+        sock = transport.get_extra_info("socket")
+        if sock:
+            # Several 400-packet/s streams can arrive in a burst between event-loop turns.
+            try:
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 * 1024 * 1024)
+            except OSError as error:
+                logging.warning("Could not enlarge UDP receive buffer: %s", error)
+            logging.info("UDP receive buffer: %d bytes", sock.getsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF))
         logging.info("UDP relay listening on %s", transport.get_extra_info("sockname"))
 
     def cookie(self, address, role, room, identity, minute):

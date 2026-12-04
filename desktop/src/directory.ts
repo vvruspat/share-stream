@@ -35,8 +35,8 @@ export function permittedRequest(path: string, method: string): boolean {
     (method === "GET" && ["/api/rooms", "/api/invitations"].includes(path)) ||
     (method === "POST" && /^\/api\/accounts\/(login|register|logout)$/.test(path)) ||
     (method === "POST" && ["/api/rooms", "/api/rooms/accept"].includes(path)) ||
-    (method === "PATCH" && /^\/api\/rooms\/[a-f0-9]{64}$/.test(path)) ||
-    (method === "POST" && /^\/api\/rooms\/[a-f0-9]{64}\/invitations$/.test(path)) ||
+    (["PATCH", "DELETE"].includes(method) && /^\/api\/rooms\/[a-f0-9]{64}$/.test(path)) ||
+    (method === "POST" && /^\/api\/rooms\/[a-f0-9]{64}\/(invitations|leave)$/.test(path)) ||
     (method === "POST" && /^\/api\/invitations\/[a-f0-9]{32}\/(accept|decline)$/.test(path))
   );
 }
@@ -226,7 +226,8 @@ export class DesktopDirectory extends EventEmitter {
         error: "",
       };
       const room = this.model.rooms.find((r) => r.id === data.selected);
-      await this.chooseRoom(actingAccount, room?.code);
+      const leftRoomId = path.endsWith("/leave") ? path.split("/")[3] : undefined;
+      await this.chooseRoom(actingAccount, room?.code, !!room, leftRoomId);
     }
     return this.model;
   }
@@ -282,7 +283,12 @@ export class DesktopDirectory extends EventEmitter {
     await this.syncLocal();
     await this.poll(true);
   }
-  chooseRoom(account: string, code?: string, carryCapture = code !== undefined): Promise<void> {
+  chooseRoom(
+    account: string,
+    code?: string,
+    carryCapture = code !== undefined,
+    leftRoomId?: string,
+  ): Promise<void> {
     const write = this.roomWrites.then(async () => {
       const state = await this.syncLocal();
       if (!account || account !== this.model.active || !this.credential())
@@ -290,8 +296,9 @@ export class DesktopDirectory extends EventEmitter {
       // Prefer the last visible sidebar selection when migrating split-room sessions.
       const previous = state.musicRoom === undefined ? state.room : state.musicRoom;
       const roomCode = code ?? (previous?.accountId === account ? previous.code : undefined);
-      const selected = this.model.rooms.find((r) => r.code === roomCode);
-      if (code !== undefined && !selected) throw new Error("Choose a room from your account.");
+      const selected = this.model.rooms.find((r) => r.code === roomCode && r.id !== leftRoomId);
+      if (typeof code === "string" && !selected)
+        throw new Error("Choose a room from your account.");
       const route = selected
         ? {
             accountId: account,

@@ -21,6 +21,7 @@ export class MusicReceiver {
     binary: string,
     readonly route: MusicRoute,
     readonly sender?: string,
+    bufferMs = 40,
   ) {
     this.child = spawn(binary, ["--listen"], { stdio: ["pipe", "pipe", "ignore"] });
     this.child.stdout.on("data", (data: Buffer) => {
@@ -49,6 +50,7 @@ export class MusicReceiver {
         code: route.code,
         host: route.host,
         port: route.port,
+        bufferMs,
         sender: sender ?? "0".repeat(32),
       }) + "\n",
     );

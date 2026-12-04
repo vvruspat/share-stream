@@ -77,6 +77,32 @@ test("accounts, encrypted room secrets, names and membership survive a service r
   assert.throws(() => new Directory(path), /encryption key is missing/);
 });
 
+test("leaving affects one membership and only the owner can permanently delete a room", async () => {
+  const directory = new Directory();
+  try {
+    const owner = await directory.authenticate({ username: "producer", password }, true);
+    const guest = await directory.authenticate({ username: "listener", password }, true);
+    const id = directory.save(owner.user, { code }, true);
+    directory.save(guest.user, { code }, false);
+    directory.postMessage(guest.user, id, { text: "hello", clientId: "f".repeat(32) });
+    assert.throws(() => directory.deleteRoom(guest.user, id), /creator/);
+    directory.leaveRoom(owner.user, id);
+    assert.equal(directory.rooms(owner.user)[0].owner, true);
+    directory.leaveRoom(guest.user, id);
+    assert.deepEqual(directory.rooms(guest.user), []);
+    assert.throws(() => directory.messages(guest.user, id, "before"), /cannot open/);
+    directory.save(guest.user, { code }, false);
+    const handoff = directory.createBrowserHandoff(guest.token, id);
+    assert.ok(handoff);
+    directory.deleteRoom(owner.user, id);
+    assert.deepEqual(directory.rooms(guest.user), []);
+    assert.deepEqual(directory.rooms(owner.user), []);
+    assert.throws(() => directory.save(guest.user, { code }, false), /deleted/);
+  } finally {
+    directory.close();
+  }
+});
+
 test("credentials are validated and failed login does not create an account", async () => {
   const directory = new Directory();
   try {
