@@ -1,7 +1,9 @@
-# Share Stream 0.9.0
+# Share Stream 0.10.0
 
-In **Participants**, each DAW sender now has a source name, level meter, **Mute / Unmute** button and music volume control. Unmute several people to hear them together, or mute individual sources to switch between mixes. Your choices affect only your playback. Voice volume has its own control.
+**DAW streaming.** Use the plug-in’s Stream volume slider to change what listeners hear while keeping your DAW mix level intact. Double-click to return to 0 dB. In Settings, choose a minimum playback buffer from 5 to 100 ms for listeners of your stream. The DAW project saves both settings.
 
-Double-click a shared screen or use the full-screen button to expand it. Press **Escape** or click the exit button to return to the room.
+**More reliable listening.** Chat keeps playing incoming music when the participant list temporarily loses contact with the plug-in. Pausing DAW playback keeps the same stream available when playback resumes. Chat retries an interrupted receiver while the stream is unmuted.
 
-Update Chat and the DAW plug-in on each Mac to use individually selectable streams. Download **ShareStream-Setup-macOS.zip**, unzip it and open **Share Stream Setup.app**. The installer includes Chat, VST3 and AU for Intel and Apple Silicon on macOS 13 or later. Restart Chat and your DAW after installation.
+**Rooms.** Use Join room by code beside the create button. Open Manage rooms to leave the selected room. Owners can disconnect and return later, or confirm deletion to remove the room and its messages for everyone and invalidate its invitations.
+
+Download **ShareStream-Setup-macOS.zip**, unzip it and open **Share Stream Setup.app**. The installer includes Chat, VST3 and AU for Intel and Apple Silicon on macOS 13 or later. Update both Macs to use the per-stream buffer setting, then restart Chat and your DAW.
